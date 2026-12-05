@@ -1,0 +1,1091 @@
+export const SAMPLE = `# Three ways to hear a third
+
+Stack two whole tones of 9/8 and you get the Pythagorean major third. It is wider than the third in equal temperament, and noticeably brighter. Click the squares to hear each note against the tonic.
+
+[keys 9/8, 81/64
+ caption Figure 1. The Pythagorean major third]
+
+The same notes reached by two equal steps of 9/8 followed by a limma, written as successive intervals:
+
+[keys steps 9/8, 9/8, 256/243]
+
+A just major triad is the segment 4:5:6 of the harmonic series. Here it sits on D below middle C:
+
+[keys 4:5:6
+ tonic D3
+ label sub D, F♯, A]
+
+Neutral thirds fall between major and minor. Here is one near 350 cents, with the fifth above it:
+
+[keys 0, 350, 702
+ label sub tonic, neutral third, fifth]
+
+Equal divisions of the octave work too. In 24-EDO every step is a quarter tone, so step 7 lands on a neutral third. Here are steps 0, 4, 7, 10, and 14, with their cents underneath:
+
+[keys 24 EDO 0 4 7 10 14
+ label sub cents]
+
+Higher in the series the steps get small. The harmonics 11 through 14:
+
+[keys 11:12:13:14]
+`;
+
+export const SOUND_LIST: ReadonlyArray<[string, string]> = [
+  ['sine', 'Sine wave'],
+  ['piano', 'Piano'],
+  ['oud', 'Oud'],
+  ['qanun', 'Qanun'],
+  ['strings', 'String ensemble'],
+  ['bowed', 'Bowed string'],
+  ['organ', 'Organ'],
+  ['tone', 'Electronic tone'],
+];
+
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+
+export function soundId(v: string): string {
+  const norm = v.trim().toLowerCase();
+  const s = SOUND_LIST.find((x) => x[0] === norm || x[1].toLowerCase() === norm);
+  if (!s) {
+    throw new Error('Unknown sound “' + norm + '”. Choose from: ' + SOUND_LIST.map((x) => x[1]).join(', '));
+  }
+  return s[0];
+}
+
+const smenu =
+  '<div class="smenu" hidden>' +
+  SOUND_LIST.map((s) => '<button data-snd="' + s[0] + '">' + s[1] + '</button>').join('') +
+  '</div>';
+
+export const esc = (s: unknown): string =>
+  String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
+
+export function safeHref(raw: string): { href: string; external: boolean } | null {
+  const s = raw.trim();
+  if (!s || /[\u0000-\u001f\u007f]/.test(s)) return null;
+  if (s.startsWith('#')) {
+    return s.length > 1 && !/\s/.test(s) ? { href: s, external: false } : null;
+  }
+  if (/^mailto:/i.test(s)) {
+    return /^mailto:[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/i.test(s) ? { href: s, external: false } : null;
+  }
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.hostname) {
+      return { href: s, external: true };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+const fmtR = (r: [number, number]): string => r[0] + '/' + r[1];
+const fmtC = (c: number): string => String(Math.round(c * 10) / 10);
+const red = (n: number, d: number): [number, number] => {
+  const g = gcd(n, d);
+  return [n / g, d / g];
+};
+const cents = (n: number, d: number): number => 1200 * Math.log2(n / d);
+
+interface PitchDisplay {
+  r?: [number, number] | [string, string];
+  apx?: string;
+  u?: boolean;
+  o?: number;
+  c?: string;
+}
+
+interface KeyStep {
+  r?: [number, number];
+  c?: string;
+}
+
+interface KeyNote {
+  c: number;
+  r: [number, number] | null;
+  e?: number;
+  un?: string;
+  f?: number;
+  d: PitchDisplay;
+  txt: string;
+  step?: KeyStep;
+  label?: string;
+  kl?: string;
+  hideCt?: boolean;
+}
+
+type KeyList = KeyNote[] & {
+  caption?: string;
+  edo?: number | null;
+  sound?: string;
+};
+
+function parseTonic(s: string): number {
+  const t = s.trim();
+  if (!t) return 261.6256;
+  if (/^\d+(\.\d+)?$/.test(t)) return +t;
+  const m = t.match(/^([A-Ga-g])(#|♯|b|♭|x)?(-?\d+)?$/);
+  if (!m) {
+    throw new Error('Can’t read tonic “' + t + '”. Use a pitch like D3, a pitch class like D, or Hz like 220.');
+  }
+  const pcMap: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const accMap: Record<string, number> = { '#': 1, '♯': 1, x: 2, b: -1, '♭': -1 };
+  const pc = pcMap[m[1].toUpperCase()];
+  const acc = m[2] ? accMap[m[2]] || 0 : 0;
+  const oct = m[3] !== undefined ? +m[3] : pc + acc > 6 ? 3 : 4;
+  return 440 * Math.pow(2, (12 * (oct + 1) + pc + acc - 69) / 12);
+}
+
+interface ParsedPitch {
+  midi: number;
+  f: number;
+  txt: string;
+}
+
+function pitchOf(t: string): ParsedPitch | null {
+  const m = t.match(/^([A-Ga-g])(#|♯|b|♭|\+|d|-b-)?(-?\d+)?$/);
+  if (!m) return null;
+  const pcMap: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const accMap: Record<string, number> = { '#': 1, '♯': 1, b: -1, '♭': -1, '+': 0.5, d: -0.5, '-b-': -0.5 };
+  const symMap: Record<string, string> = {
+    '#': '♯',
+    '♯': '♯',
+    b: '♭',
+    '♭': '♭',
+    '+': '\uE000',
+    d: '\uE001',
+    '-b-': '\uE442',
+  };
+  const pc = pcMap[m[1].toUpperCase()];
+  const acc = m[2] ? accMap[m[2]] || 0 : 0;
+  const oct = m[3] !== undefined ? +m[3] : 4;
+  const midi = 12 * (oct + 1) + pc + acc;
+  return {
+    midi,
+    f: 440 * Math.pow(2, (midi - 69) / 12),
+    txt: m[1].toUpperCase() + (m[2] ? symMap[m[2]] || '' : ''),
+  };
+}
+
+export function parseKeys(raw: string): KeyList {
+  const secs = raw
+    .replace(/^\s*:/, '')
+    .split(/;|\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let notes: string | null = null;
+  let tonic = '';
+  let caption = '';
+  let sound = '';
+  let hideC = false;
+  let labels: string[] | null = null;
+  let klabels: string[] | null = null;
+  let subMode: 'c' | 'r' | null = null;
+  let stepLabel: 'c' | 'r' | null = null;
+  let steps = false;
+
+  secs.forEach((s) => {
+    if (/^hide\s+cents?$/i.test(s)) {
+      hideC = true;
+      return;
+    }
+    const m = s.match(/^(keys?|k|tonic|caption|sound|labels?|steps?|s)(?:\s*:\s*|\s+|$)(.*)$/i);
+    if (m) {
+      const k = m[1].toLowerCase();
+      if (k === 'k' || k.startsWith('key')) {
+        const sm = m[2].match(/^(?:steps?|s)(?:\s*:\s*|\s+|$)(.*)$/i);
+        if (sm) {
+          steps = true;
+          notes = sm[1];
+        } else {
+          notes = m[2];
+        }
+      } else if (k === 'tonic') {
+        tonic = m[2];
+      } else if (k === 'caption') {
+        caption = m[2].trim();
+      } else if (k === 'sound') {
+        sound = soundId(m[2]);
+      } else if (k.startsWith('label')) {
+        const modMatch = m[2].trim().match(/^(sub|keys?|steps?)(?:\s*:\s*|\s+|$)([\s\S]*)$/i);
+        if (!modMatch) {
+          throw new Error('Put sub, key, or step after label, like label sub D, E, F');
+        }
+        const mod = modMatch[1].toLowerCase();
+        const val = modMatch[2].trim();
+        if (mod.startsWith('step')) {
+          if (!val) {
+            stepLabel = 'r';
+          } else {
+            const st = val.match(/^(cents?|ratios?)$/i);
+            if (!st) throw new Error('After label step, use cents or ratio (or nothing)');
+            stepLabel = st[1][0].toLowerCase() === 'c' ? 'c' : 'r';
+          }
+        } else if (mod === 'sub') {
+          const sc = val.match(/^(cents?|ratios?)$/i);
+          if (sc) {
+            subMode = sc[1][0].toLowerCase() === 'c' ? 'c' : 'r';
+          } else {
+            labels = val.split(',').map((x) => x.trim());
+            if (!val || !labels.some(Boolean)) {
+              throw new Error('Put labels after label sub, like label sub D, E, F');
+            }
+          }
+        } else {
+          klabels = val.split(',').map((x) => x.trim());
+          if (!val || !klabels.some(Boolean)) {
+            throw new Error('Put labels after label key, like label key A, B, C');
+          }
+        }
+      } else {
+        if (notes !== null || !m[2].trim()) {
+          throw new Error('Put step right after keys, like [keys step 9/8, 9/8]');
+        }
+        steps = true;
+        notes = m[2];
+      }
+    } else if (notes === null) {
+      notes = s;
+    } else {
+      throw new Error('Don’t understand “' + s + '”');
+    }
+  });
+
+  let edo: number | null = null;
+  let nstr: string = notes || '';
+  const em = nstr.match(/^\s*(\d+)\s*edo(?:\s*:\s*|\s+|$)(.*)$/i);
+  if (em) {
+    edo = +em[1];
+    nstr = em[2];
+    if (edo < 1) throw new Error('EDO must be at least 1');
+  }
+  const toks = (/^\s*\d+(\s*:\s*\d+)+\s*$/.test(nstr) ? nstr.replace(/\s+/g, '') : nstr)
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  const ut = nstr.trim().split(/\s*:\s*/);
+  const isU = edo === null && ut.length > 1 && ut.every((t) => /^\d+\/\d+$/.test(t));
+  if (!toks.length) throw new Error('No notes given');
+
+  const hz = parseTonic(tonic);
+  const list: KeyList = [];
+  let auto = false;
+
+  if (edo !== null) {
+    if (steps) throw new Error('step can’t be used with EDO keyboards');
+    const nums = toks.map((t) => {
+      if (!/^-?\d+$/.test(t)) throw new Error('Can’t read “' + t + '” as a step of ' + edo + ' EDO');
+      return +t;
+    });
+    nums.forEach((v) =>
+      list.push({ c: (1200 * v) / edo!, r: null, e: v, d: { c: String(v) }, txt: String(v) })
+    );
+    if (nums[0] !== 0) {
+      auto = true;
+      list.unshift({ c: 0, r: null, e: 0, d: { c: '0' }, txt: '0' });
+    }
+  } else if (toks.every((t) => pitchOf(t))) {
+    if (steps) throw new Error('steps can’t be used with note names');
+    const pit = toks.map((t) => pitchOf(t)!);
+    pit.forEach((p) =>
+      list.push({ c: (p.midi - pit[0].midi) * 100, r: null, f: p.f, d: { c: p.txt }, txt: p.txt })
+    );
+  } else if (isU) {
+    const fr = ut.map((t) => t.split('/').map(Number));
+    if (fr.some((f) => f[0] <= 0 || f[1] <= 0)) throw new Error('Can’t read “' + nstr.trim() + '”');
+    fr.forEach((f) => {
+      const a = f[0] * fr[0][1];
+      const b = f[1] * fr[0][0];
+      list.push({
+        c: cents(a, b),
+        r: red(a, b),
+        d: { r: [f[0], f[1]], u: true },
+        txt: f[0] + '/' + f[1],
+        un: f[0] + '/' + f[1],
+      });
+    });
+  } else if (toks.some((t) => t.includes(':'))) {
+    if (toks.length > 1) throw new Error('An otonal sequence like 4:5:6 must be the only notes');
+    const nums = toks[0].split(':').map(Number);
+    if (nums.length < 2 || nums.some((n) => !Number.isInteger(n) || n <= 0)) {
+      throw new Error('Can’t read “' + toks[0] + '”');
+    }
+    nums.forEach((n) =>
+      list.push({ c: cents(n, nums[0]), r: red(n, nums[0]), d: { o: n }, txt: String(n) })
+    );
+  } else {
+    type ParsedTok = { r: [number, number]; raw: [number, number]; label: string } | { v: number; label: string; r?: undefined };
+    const parsed: ParsedTok[] = toks.map((t) => {
+      const m = t.match(/^(\d+)\/(\d+)$/);
+      if (m && +m[1] > 0 && +m[2] > 0) return { r: red(+m[1], +m[2]), raw: [+m[1], +m[2]], label: t };
+      if (/^-?\d+(\.\d+)?$/.test(t)) return { v: +t, label: t };
+      throw new Error('Can’t read “' + t + '”');
+    });
+    let cur: { c: number; r: [number, number] | null } = { c: 0, r: [1, 1] };
+    parsed.forEach((p) => {
+      if (steps) {
+        if (p.r) {
+          cur = {
+            c: cur.c + cents(p.r[0], p.r[1]),
+            r: cur.r && red(cur.r[0] * p.r[0], cur.r[1] * p.r[1]),
+          };
+        } else {
+          cur = { c: cur.c + p.v, r: null };
+        }
+        list.push({
+          ...cur,
+          d: cur.r ? { r: cur.r } : { c: fmtC(cur.c) },
+          txt: cur.r ? fmtR(cur.r) : fmtC(cur.c),
+          step: p.r ? { r: p.raw } : { c: p.label },
+        });
+      } else if (p.r) {
+        list.push({ c: cents(p.r[0], p.r[1]), r: p.r, d: { r: p.raw }, txt: p.label });
+      } else {
+        list.push({ c: p.v, r: null, d: { c: p.label }, txt: p.label });
+      }
+    });
+    const f = parsed[0];
+    const isUnison = steps ? false : f.r ? f.r[0] === 1 && f.r[1] === 1 : f.v === 0;
+    if (!isUnison) {
+      auto = true;
+      list.unshift(
+        f.r ? { c: 0, r: [1, 1], d: { r: [1, 1] }, txt: '1/1' } : { c: 0, r: [1, 1], d: { c: '0' }, txt: '0' }
+      );
+    }
+  }
+
+  const labelPairs: Array<[string[] | null, 'label' | 'kl']> = [
+    [labels, 'label'],
+    [klabels, 'kl'],
+  ];
+  labelPairs.forEach(([arr, key]) => {
+    if (!arr) return;
+    const off = auto && arr.length === list.length - 1 ? 1 : 0;
+    arr.forEach((l, i) => {
+      if (l && list[i + off]) list[i + off][key] = l;
+    });
+  });
+
+  if (subMode) {
+    list.forEach((n) => {
+      if (subMode === 'c') {
+        n.label = fmtC(n.c) + ' ¢';
+        n.hideCt = true;
+      } else if (n.r) {
+        n.label = fmtR(n.r);
+      }
+    });
+  }
+  if (stepLabel) {
+    list.forEach((n, i) => {
+      if (i && !n.step) {
+        const p = list[i - 1];
+        n.step =
+          stepLabel === 'r' && n.r && p.r
+            ? { r: red(n.r[0] * p.r[1], n.r[1] * p.r[0]) }
+            : { c: fmtC(n.c - p.c) };
+      }
+    });
+  }
+  list.forEach((n) => {
+    if (n.f === undefined) n.f = hz * Math.pow(2, n.c / 1200);
+  });
+  if (hideC) list.forEach((n) => { n.hideCt = true; });
+  list.caption = caption;
+  list.edo = edo;
+  list.sound = sound;
+  return list;
+}
+
+function toOtonal(ns: KeyList): number[] | null {
+  if (ns.some((x) => !x.r)) return null;
+  let L = 1;
+  for (const x of ns) {
+    L = (L / gcd(L, x.r![1])) * x.r![1];
+    if (L > 1e6) return null;
+  }
+  let a = ns.map((x) => (x.r![0] * L) / x.r![1]);
+  const g = a.reduce(gcd);
+  a = a.map((x) => x / g);
+  return Math.max(...a) > 1e6 ? null : a;
+}
+
+function gridHTML(ns: KeyList): string {
+  const cells = (arr: Array<string | number>) =>
+    arr.map((v, i) => '<td data-c="' + i + '">' + v + '</td>').join('');
+  const row = (name: string, arr: Array<string | number>) =>
+    '<tr><th scope="row">' + name + '</th>' + cells(arr) + '</tr>';
+  let h =
+    '<table><thead><tr><th></th>' +
+    ns.map((n, i) => '<th data-c="' + i + '">' + gl(esc(n.label || n.txt)) + '</th>').join('') +
+    '</tr></thead><tbody>';
+  if (ns.every((n) => n.e !== undefined)) h += row(ns.edo + '-EDO step', ns.map((n) => n.e!));
+  if (ns.every((n) => n.un !== undefined)) h += row('Utonal', ns.map((n) => n.un!));
+  const o = toOtonal(ns);
+  if (o) h += row('Otonal', o);
+  if (ns.some((n) => n.r)) h += row('Ratio from tonic', ns.map((n) => (n.r ? fmtR(n.r) : '—')));
+  h += row('Cents from tonic', ns.map((n) => fmtC(n.c)));
+  if (ns.length > 1) {
+    if (ns.every((n) => n.r)) {
+      h += row(
+        'Step ratio',
+        ns.map((n, i) => (i ? fmtR(red(n.r![0] * ns[i - 1].r![1], n.r![1] * ns[i - 1].r![0])) : '—'))
+      );
+    }
+    h += row('Step cents', ns.map((n, i) => (i ? fmtC(n.c - ns[i - 1].c) : '—')));
+  }
+  return h + '</tbody></table>';
+}
+
+const fs = (m: number): number => (m <= 2 ? 1.05 : m === 3 ? 0.9 : m === 4 ? 0.75 : m === 5 ? 0.62 : 0.52);
+const fam = (z: number): string => (z < 0.75 ? ';font-family:Helvetica,Arial,Intervals Accidentals,sans-serif' : '');
+const accw = (s: string): string => s.replace(/[\uE260-\uE4FF]+/g, '<span class="acc">$&</span>');
+const gl = (s: string): string =>
+  accw(s)
+    .replace(
+      /\uE000/g,
+      '<svg class="hs" viewBox="0 0 10 20" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 2v16" stroke-width="1.4"/><path d="M1 8.5l8-2M1 13.5l8-2" stroke-width="2"/></svg>'
+    )
+    .replace(/\uE001/g, '<span class="hf">♭</span>');
+
+function fracOf(t: string): { r: [string, string]; apx: string } | null {
+  const m = String(t)
+    .trim()
+    .match(/^([≈~]\s*)?(\d+)\/(\d+)$/);
+  return m ? { r: [m[2], m[3]], apx: m[1] ? m[1].trim() : '' } : null;
+}
+
+function labHTML(t: string): string {
+  const f = fracOf(t);
+  if (!f) return accw(esc(t));
+  const a = f.r[0];
+  const b = f.r[1];
+  const z = fs(Math.max(a.length, b.length)) * 0.85;
+  return f.apx
+    ? '<span class="apx" style="font-size:' +
+        z +
+        'rem' +
+        fam(z) +
+        '"><span>' +
+        f.apx +
+        '</span><span class="fr"><span>' +
+        a +
+        '</span><span>' +
+        b +
+        '</span></span></span>'
+    : '<span class="fr" style="font-size:' + z + 'rem' + fam(z) + '"><span>' + a + '</span><span>' + b + '</span></span>';
+}
+
+function stepHTML(s: KeyStep): string {
+  let v: string;
+  if (s.r) {
+    const a = String(s.r[0]);
+    const b = String(s.r[1]);
+    const z = fs(Math.max(a.length, b.length)) * 0.85;
+    v =
+      '<span class="fr" style="font-size:' +
+      z +
+      'rem' +
+      fam(z) +
+      '"><span>' +
+      a +
+      '</span><span>' +
+      b +
+      '</span></span>';
+  } else {
+    v = esc(s.c) + ' ¢';
+  }
+  return '<span class="step"><span class="br"></span><span class="sv">' + v + '</span></span>';
+}
+
+function face(d: PitchDisplay): string {
+  if (d.r) {
+    const a = String(d.r[0]);
+    const b = String(d.r[1]);
+    const z = fs(Math.max(a.length, b.length)) * (d.apx ? 0.85 : 1);
+    return d.apx
+      ? '<span class="apx" style="font-size:' +
+          z +
+          'rem' +
+          fam(z) +
+          '"><span>' +
+          d.apx +
+          '</span><span class="fr"><span>' +
+          a +
+          '</span><span>' +
+          b +
+          '</span></span></span>'
+      : '<span class="fr" style="font-size:' +
+          z +
+          'rem' +
+          fam(z) +
+          '"><span>' +
+          a +
+          '</span><span>' +
+          b +
+          '</span></span>';
+  }
+  const t = d.o !== undefined ? String(d.o) : String(d.c);
+  return '<span style="font-size:' + fs(t.length) + 'rem' + fam(fs(t.length)) + '">' + gl(esc(t)) + '</span>';
+}
+
+function kbHTML(ns: KeyList): string {
+  const oto = ns.every((n) => n.d.o !== undefined || n.d.u === true);
+  const stp = ns.some((n) => n.step);
+  const keys = ns
+    .map(
+      (n, i) =>
+        (oto && i ? '<span class="colon">:</span>' : '') +
+        '<button class="k" data-i="' +
+        i +
+        '"><span class="sq">' +
+        (n.kl !== undefined ? face(fracOf(n.kl) || { c: n.kl }) : face(n.d)) +
+        '</span>' +
+        (stp && ns[i + 1] && ns[i + 1].step ? stepHTML(ns[i + 1].step!) : '') +
+        (n.label ? '<span class="lab">' + labHTML(n.label) + '</span>' : '') +
+        ((n.d.c === undefined || n.e !== undefined) && !stp && !n.hideCt
+          ? '<span class="ct">' + fmtC(n.c) + ' ¢</span>'
+          : '') +
+        '</button>'
+    )
+    .join('');
+
+  return (
+    '<figure class="kb" data-f="' +
+    esc(JSON.stringify(ns.map((n) => n.f))) +
+    '"' +
+    (ns.sound ? ' data-sound="' + esc(ns.sound) + '"' : '') +
+    '>' +
+    (ns.caption ? '<figcaption>' + accw(esc(ns.caption)) + '</figcaption>' : '') +
+    '<div class="keys' +
+    (stp ? ' stp' : '') +
+    '">' +
+    keys +
+    '</div>' +
+    '<div class="ctl"><button data-act="grid" title="Show all" aria-label="Show all details" aria-expanded="false"><svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l5 5 5-5"/></svg></button><button data-act="snd" title="Sound" aria-label="Choose sound"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><ellipse cx="7.6" cy="18.4" rx="4.4" ry="3.2" transform="rotate(-24 7.6 18.4)"/><path d="M11.1 18.2V2.4h1.6v.4c.6 3.4 5.6 4.6 5.6 10.1 0 1.6-.6 3.1-1.6 4.4.4-3.4-.4-5.6-4-7.4v8.3z"/></svg></button>' +
+    smenu +
+    '</div>' +
+    '<div class="grid" hidden>' +
+    gridHTML(ns) +
+    '</div></figure>'
+  );
+}
+
+interface ParsedImg {
+  n: number;
+  u: string;
+  resolvedSrc: string;
+  cap: string;
+  altText: string;
+  al: string;
+  fl: boolean;
+  wCss: string;
+  dataS: string;
+}
+
+function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedImg {
+  const secs = raw
+    .replace(/^\s*:/, '')
+    .split(/;|\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let u = '';
+  let cap = '';
+  let alt = '';
+  let w = '';
+  let al = '';
+  secs.forEach((s) => {
+    const m = s.match(/^(caption|alt|width|align)(?:\s*:\s*|\s+)(.*)$/i);
+    if (m) {
+      const k = m[1].toLowerCase();
+      if (k === 'caption') cap = m[2].trim();
+      else if (k === 'alt') alt = m[2].trim();
+      else if (k === 'align') al = m[2].trim().toLowerCase();
+      else w = m[2].trim();
+    } else if (!u) {
+      u = s;
+    } else {
+      throw new Error('Don’t understand “' + s + '”');
+    }
+  });
+  if (!u) throw new Error('No image given');
+  if (al && !['left', 'right', 'center', 'none'].includes(al)) {
+    throw new Error('align must be left, right, center, or none');
+  }
+  if (al === 'none') al = '';
+  const fl = al === 'left' || al === 'right';
+  if (fl && !w) w = '40%';
+  const emb = imgs[u];
+  if (!emb && u.includes(':') && !/^https?:\/\//i.test(u)) {
+    throw new Error('An image address must start with http:// or https://');
+  }
+  let wCss = '';
+  if (w) {
+    if (!/^\d+(\.\d+)?(%|px)?$/.test(w)) throw new Error('Can’t read width “' + w + '”');
+    wCss = /\D$/.test(w) ? w : w + 'px';
+  }
+  return {
+    n,
+    u,
+    resolvedSrc: emb || u,
+    cap,
+    altText: alt || cap,
+    al,
+    fl,
+    wCss,
+    dataS: u.length > 80 ? u.slice(0, 80) + '…' : u,
+  };
+}
+
+function imgHTMLFromParsed(p: ParsedImg): string {
+  const st = p.wCss ? ' style="width:' + p.wCss + '"' : '';
+  return (
+    '<figure class="im' +
+    (p.al ? ' al-' + p.al : '') +
+    '" data-n="' +
+    p.n +
+    '"' +
+    (p.fl ? st : '') +
+    '><img src="' +
+    esc(p.resolvedSrc) +
+    '" alt="' +
+    esc(p.altText) +
+    '" data-s="' +
+    esc(p.dataS) +
+    '"' +
+    (p.fl ? '' : st) +
+    ' onerror="this.replaceWith(Object.assign(document.createElement(\'p\'),{className:\'err\',textContent:\'Could not load image: \'+this.dataset.s}))">' +
+    (p.cap ? '<figcaption>' + accw(esc(p.cap)) + '</figcaption>' : '') +
+    '</figure>'
+  );
+}
+
+function imgHTML(raw: string, n: number, imgs: Record<string, string>): string {
+  return imgHTMLFromParsed(parseImg(raw, n, imgs));
+}
+
+function fmtInline(s: string): string {
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<u>$1</u>')
+    .replace(/\*([^\s*](?:.*?[^\s*])?)\*/g, '<em>$1</em>')
+    .replace(/[\uE260-\uE4FF]+/g, '<span class="acc">$&</span>');
+}
+
+function renderAnchor(label: string, rawUrl: string): string | null {
+  const safe = safeHref(rawUrl);
+  if (!safe) return null;
+  const attrs = safe.external ? ' target="_blank" rel="noopener noreferrer"' : '';
+  return '<a href="' + esc(safe.href) + '"' + attrs + '>' + fmtInline(label) + '</a>';
+}
+
+function fmt(s: string): string {
+  const tokens: string[] = [];
+  const clean = s.replace(/\u0000/g, '');
+  const withMdLinks = clean.replace(
+    /\[([^\]\n]+)\]\(\s*([^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)\s*\)/g,
+    (full, label: string, url: string) => {
+      const html = renderAnchor(label, url);
+      if (!html) return full;
+      const idx = tokens.push(html) - 1;
+      return '\u0000L' + idx + '\u0000';
+    }
+  );
+  const withAutoLinks = withMdLinks.replace(
+    /\bhttps?:\/\/(?:[^\s<>()]+|\([^\s<>()]*\))+/gi,
+    (raw) => {
+      const trailingMatch = raw.match(/^(.*?)([.,;:!?]+)$/);
+      const url = trailingMatch ? trailingMatch[1] : raw;
+      const trailing = trailingMatch ? trailingMatch[2] : '';
+      const html = renderAnchor(url, url);
+      if (!html) return raw;
+      const idx = tokens.push(html) - 1;
+      return '\u0000L' + idx + '\u0000' + trailing;
+    }
+  );
+  return fmtInline(withAutoLinks).replace(/\u0000L(\d+)\u0000/g, (_, i) => tokens[+i] || '');
+}
+
+interface CachedTxtBlock {
+  tag: string;
+  inner: string;
+  html: string;
+}
+
+function paraBlock(p: string): CachedTxtBlock {
+  const m = p.match(/^(#{1,2})\s+(.*)$/);
+  if (m) {
+    const tag = 'H' + m[1].length;
+    const inner = fmt(m[2]);
+    return { tag, inner, html: '<h' + m[1].length + '>' + inner + '</h' + m[1].length + '>' };
+  }
+  const lines = p.split('\n');
+  if (lines.every((l) => /^\s*>/.test(l))) {
+    const inner = '<p>' + fmt(lines.map((l) => l.replace(/^\s*>\s?/, '').trim()).join(' ')) + '</p>';
+    return { tag: 'BLOCKQUOTE', inner, html: '<blockquote>' + inner + '</blockquote>' };
+  }
+  const bm = /^\s*[-*•]\s+(.*)$/;
+  const nm = /^\s*\d+[.)]\s+(.*)$/;
+  const kind = bm.test(lines[0]) ? 'ul' : nm.test(lines[0]) ? 'ol' : null;
+  if (kind) {
+    const items: string[] = [];
+    lines.forEach((l) => {
+      const x = l.match(bm) || l.match(nm);
+      if (x) items.push(x[1]);
+      else if (items.length) items[items.length - 1] += ' ' + l.trim();
+    });
+    const inner = items.map((i) => '<li>' + fmt(i) + '</li>').join('');
+    return { tag: kind.toUpperCase(), inner, html: '<' + kind + '>' + inner + '</' + kind + '>' };
+  }
+  const inner = fmt(p).replace(/\n/g, ' ');
+  return { tag: 'P', inner, html: '<p>' + inner + '</p>' };
+}
+
+const para = (t: string): string =>
+  t
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => paraBlock(p).html)
+    .join('');
+
+const BLOCK_RE = /\[\s*(keys?|k|image|caption|labels?|tonic|sound)\b([\s\S]*?)\]/gi;
+
+export function renderArticle(src: string, imgs: Record<string, string> = {}): string {
+  const re = new RegExp(BLOCK_RE.source, 'gi');
+  let last = 0;
+  let html = '';
+  let m: RegExpExecArray | null;
+  let imgN = 0;
+  while ((m = re.exec(src))) {
+    if (src[re.lastIndex] === '(' && /^\([^)\n]+\)/.test(src.slice(re.lastIndex))) continue;
+    if (m[2] && !/^[:\s]/.test(m[2])) continue;
+    const lead = /^(keys?|k|image)$/.test(m[1].toLowerCase());
+    if (!lead && !/(^|[;\n])\s*(keys?|k)(?:\s*:|\s+)/i.test(m[2])) continue;
+    html += para(src.slice(last, m.index));
+    try {
+      html +=
+        m[1].toLowerCase() === 'image'
+          ? imgHTML(m[2], imgN++, imgs)
+          : kbHTML(parseKeys(lead ? m[2] : m[1] + m[2]));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      html +=
+        '<p class="err">' +
+        (m[1].toLowerCase() === 'image' ? 'Image not shown: ' : 'Keyboard not drawn: ') +
+        esc(msg) +
+        '</p>';
+    }
+    last = re.lastIndex;
+  }
+  return html + para(src.slice(last));
+}
+
+interface BlockSpec {
+  kind: 'txt' | 'kb' | 'img';
+  key: string;
+  raw: string;
+  cachedTxt?: CachedTxtBlock;
+  kbHtml?: string;
+  parsedImg?: ParsedImg;
+  imgErrHtml?: string;
+}
+
+interface TrackedNode {
+  el: Element;
+  kind: 'txt' | 'kb' | 'img';
+  key: string;
+  raw: string;
+  resolvedSrc?: string;
+  imgErr?: boolean;
+  imgN?: number;
+}
+
+interface ArticlePatchState {
+  nodes: TrackedNode[];
+  txtCache: Map<string, CachedTxtBlock>;
+  kbCache: Map<string, string>;
+}
+
+const patchStates = new WeakMap<HTMLElement, ArticlePatchState>();
+
+function createElementFromHTML(html: string): Element {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  return tpl.content.firstElementChild!;
+}
+
+function patchImgFigure(fig: HTMLElement, p: ParsedImg): void {
+  const cls = 'im' + (p.al ? ' al-' + p.al : '');
+  if (fig.className !== cls) fig.className = cls;
+  const nStr = String(p.n);
+  if (fig.dataset.n !== nStr) fig.dataset.n = nStr;
+  const figW = p.fl && p.wCss ? p.wCss : '';
+  if (fig.style.width !== figW) fig.style.width = figW;
+
+  const img = fig.querySelector('img');
+  if (img) {
+    if (img.alt !== p.altText) img.alt = p.altText;
+    if (img.dataset.s !== p.dataS) img.dataset.s = p.dataS;
+    const imgW = !p.fl && p.wCss ? p.wCss : '';
+    if (img.style.width !== imgW) img.style.width = imgW;
+  }
+
+  let fc = fig.querySelector('figcaption');
+  if (p.cap) {
+    const capHtml = accw(esc(p.cap));
+    if (!fc) {
+      fc = document.createElement('figcaption');
+      fig.appendChild(fc);
+    }
+    if (fc.innerHTML !== capHtml) fc.innerHTML = capHtml;
+  } else if (fc) {
+    fc.remove();
+  }
+}
+
+function specHTML(spec: BlockSpec): string {
+  if (spec.kind === 'txt') return spec.cachedTxt!.html;
+  if (spec.kind === 'kb') return spec.kbHtml!;
+  return spec.imgErrHtml ?? imgHTMLFromParsed(spec.parsedImg!);
+}
+
+function trackedFromSpec(el: Element, spec: BlockSpec): TrackedNode {
+  if (spec.kind === 'img') {
+    return {
+      el,
+      kind: 'img',
+      key: spec.key,
+      raw: spec.raw,
+      resolvedSrc: spec.parsedImg?.resolvedSrc,
+      imgErr: spec.imgErrHtml !== undefined,
+      imgN: spec.parsedImg?.n,
+    };
+  }
+  return {
+    el,
+    kind: spec.kind,
+    key: spec.key,
+    raw: spec.raw,
+  };
+}
+
+export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<string, string> = {}): void {
+  let state = patchStates.get(outEl);
+  if (!state) {
+    state = { nodes: [], txtCache: new Map(), kbCache: new Map() };
+    patchStates.set(outEl, state);
+  }
+
+  const nextTxtCache = new Map<string, CachedTxtBlock>();
+  const nextKbCache = new Map<string, string>();
+  const occ = new Map<string, number>();
+  const specs: BlockSpec[] = [];
+
+  const nextKey = (base: string): string => {
+    const n = occ.get(base) || 0;
+    occ.set(base, n + 1);
+    return base + '#' + n;
+  };
+
+  const pushParaBlocks = (slice: string) => {
+    if (!slice) return;
+    const parts = slice.split(/\n\s*\n/);
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i].trim();
+      if (!p) continue;
+      let cached = nextTxtCache.get(p) || state!.txtCache.get(p);
+      if (!cached) cached = paraBlock(p);
+      nextTxtCache.set(p, cached);
+      specs.push({
+        kind: 'txt',
+        key: nextKey('txt:' + p),
+        raw: p,
+        cachedTxt: cached,
+      });
+    }
+  };
+
+  const re = new RegExp(BLOCK_RE.source, 'gi');
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let imgN = 0;
+  while ((m = re.exec(src))) {
+    if (src[re.lastIndex] === '(' && /^\([^)\n]+\)/.test(src.slice(re.lastIndex))) continue;
+    if (m[2] && !/^[:\s]/.test(m[2])) continue;
+    const lead = /^(keys?|k|image)$/.test(m[1].toLowerCase());
+    if (!lead && !/(^|[;\n])\s*(keys?|k)(?:\s*:|\s+)/i.test(m[2])) continue;
+
+    pushParaBlocks(src.slice(last, m.index));
+    const raw = m[0];
+    if (m[1].toLowerCase() === 'image') {
+      const n = imgN++;
+      try {
+        const parsedImg = parseImg(m[2], n, imgs);
+        specs.push({
+          kind: 'img',
+          key: nextKey('img:' + parsedImg.u),
+          raw,
+          parsedImg,
+        });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        specs.push({
+          kind: 'img',
+          key: nextKey('imgerr:' + raw),
+          raw,
+          imgErrHtml: '<p class="err">Image not shown: ' + esc(msg) + '</p>',
+        });
+      }
+    } else {
+      let kbHtml = nextKbCache.get(raw) || state.kbCache.get(raw);
+      if (!kbHtml) {
+        try {
+          kbHtml = kbHTML(parseKeys(lead ? m[2] : m[1] + m[2]));
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          kbHtml = '<p class="err">Keyboard not drawn: ' + esc(msg) + '</p>';
+        }
+      }
+      nextKbCache.set(raw, kbHtml);
+      specs.push({
+        kind: 'kb',
+        key: nextKey('kb:' + raw),
+        raw,
+        kbHtml,
+      });
+    }
+    last = re.lastIndex;
+  }
+  pushParaBlocks(src.slice(last));
+
+  state.txtCache = nextTxtCache;
+  state.kbCache = nextKbCache;
+
+  if (specs.length === 0) {
+    outEl.textContent = '';
+    state.nodes = [];
+    return;
+  }
+
+  const prevNodes = state.nodes;
+  const domValid =
+    prevNodes.length > 0 &&
+    outEl.children.length === prevNodes.length &&
+    prevNodes.every((n, i) => outEl.children[i] === n.el);
+
+  if (!domValid) {
+    outEl.innerHTML = specs.map(specHTML).join('');
+    if (outEl.children.length === specs.length) {
+      state.nodes = specs.map((spec, i) => trackedFromSpec(outEl.children[i], spec));
+    } else {
+      state.nodes = [];
+    }
+    return;
+  }
+
+  const syncMatched = (oldNode: TrackedNode, spec: BlockSpec): TrackedNode => {
+    if (spec.kind !== 'img') return oldNode;
+    if (
+      !oldNode.imgErr &&
+      spec.imgErrHtml === undefined &&
+      oldNode.resolvedSrc === spec.parsedImg!.resolvedSrc
+    ) {
+      if (oldNode.raw !== spec.raw || oldNode.imgN !== spec.parsedImg!.n) {
+        patchImgFigure(oldNode.el as HTMLElement, spec.parsedImg!);
+        oldNode.raw = spec.raw;
+        oldNode.imgN = spec.parsedImg!.n;
+      }
+      return oldNode;
+    }
+    if (oldNode.imgErr && spec.imgErrHtml !== undefined && oldNode.raw === spec.raw) {
+      return oldNode;
+    }
+    const newEl = createElementFromHTML(specHTML(spec));
+    outEl.replaceChild(newEl, oldNode.el);
+    return trackedFromSpec(newEl, spec);
+  };
+
+  let head = 0;
+  while (head < prevNodes.length && head < specs.length && prevNodes[head].key === specs[head].key) {
+    prevNodes[head] = syncMatched(prevNodes[head], specs[head]);
+    head++;
+  }
+
+  let tailOld = prevNodes.length - 1;
+  let tailNew = specs.length - 1;
+  while (tailOld >= head && tailNew >= head && prevNodes[tailOld].key === specs[tailNew].key) {
+    prevNodes[tailOld] = syncMatched(prevNodes[tailOld], specs[tailNew]);
+    tailOld--;
+    tailNew--;
+  }
+
+  const nextNodes: TrackedNode[] = new Array(specs.length);
+  for (let i = 0; i < head; i++) nextNodes[i] = prevNodes[i];
+  for (let i = tailNew + 1, j = tailOld + 1; i < specs.length; i++, j++) nextNodes[i] = prevNodes[j];
+
+  if (head <= tailNew || head <= tailOld) {
+    const middleByKey = new Map<string, TrackedNode>();
+    for (let i = head; i <= tailOld; i++) {
+      middleByKey.set(prevNodes[i].key, prevNodes[i]);
+    }
+
+    const reused = new Set<TrackedNode>();
+    const middleResolved: Array<TrackedNode | null> = new Array(tailNew - head + 1).fill(null);
+
+    for (let j = head; j <= tailNew; j++) {
+      const hit = middleByKey.get(specs[j].key);
+      if (hit) {
+        reused.add(hit);
+        middleResolved[j - head] = syncMatched(hit, specs[j]);
+      }
+    }
+
+    const spareTxt: TrackedNode[] = [];
+    for (let i = head; i <= tailOld; i++) {
+      const n = prevNodes[i];
+      if (!reused.has(n) && n.kind === 'txt') spareTxt.push(n);
+    }
+
+    for (let j = head; j <= tailNew; j++) {
+      if (middleResolved[j - head]) continue;
+      const spec = specs[j];
+      if (spec.kind === 'txt') {
+        const spareIdx = spareTxt.findIndex((n) => n.el.tagName === spec.cachedTxt!.tag);
+        if (spareIdx >= 0) {
+          const spare = spareTxt.splice(spareIdx, 1)[0];
+          reused.add(spare);
+          if (spare.el.innerHTML !== spec.cachedTxt!.inner) {
+            spare.el.innerHTML = spec.cachedTxt!.inner;
+          }
+          spare.key = spec.key;
+          spare.raw = spec.raw;
+          middleResolved[j - head] = spare;
+          continue;
+        }
+      }
+      const newEl = createElementFromHTML(specHTML(spec));
+      middleResolved[j - head] = trackedFromSpec(newEl, spec);
+    }
+
+    for (let i = head; i <= tailOld; i++) {
+      if (!reused.has(prevNodes[i])) {
+        prevNodes[i].el.remove();
+      }
+    }
+
+    let cursor: Element | null = tailOld + 1 < prevNodes.length ? prevNodes[tailOld + 1].el : null;
+    for (let k = middleResolved.length - 1; k >= 0; k--) {
+      const node = middleResolved[k]!;
+      if (node.el.parentNode !== outEl || node.el.nextElementSibling !== cursor) {
+        outEl.insertBefore(node.el, cursor);
+      }
+      cursor = node.el;
+      nextNodes[head + k] = node;
+    }
+  }
+
+  state.nodes = nextNodes;
+}
+

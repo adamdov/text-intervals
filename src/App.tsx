@@ -1,0 +1,881 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ACC_ALL, AccidentalItem } from './data/accidentals';
+import { patchArticle, SAMPLE } from './lib/articleRenderer';
+import { initAudioRuntime, resetAudioSound } from './lib/audioRuntime';
+import { exportDoc, getShareBaseUrl, pack, readImg, unpack } from './lib/share';
+import { FeedbackModal } from './components/FeedbackModal';
+
+interface DialogState {
+  open: boolean;
+  msg: string;
+  yesLabel: string;
+  action: (() => void) | null;
+}
+
+export default function App() {
+  const [src, setSrc] = useState<string>('');
+  const [msg, setMsg] = useState<string>('');
+  const [lbOpen, setLbOpen] = useState<boolean>(false);
+  const [lbUrl, setLbUrl] = useState<string>('');
+  const [lbNote, setLbNote] = useState<string>('');
+  const [lbKind, setLbKind] = useState<'e' | 'v' | null>(null);
+  const [lbHit, setLbHit] = useState<boolean>(false);
+  const [lbFade, setLbFade] = useState<boolean>(false);
+
+  const [dlg, setDlg] = useState<DialogState>({
+    open: false,
+    msg: '',
+    yesLabel: 'Clear',
+    action: null,
+  });
+
+  const [accOpen, setAccOpen] = useState<boolean>(false);
+  const [accQuery, setAccQuery] = useState<string>('');
+  const [accCat, setAccCat] = useState<string>('');
+  const [accHoverNote, setAccHoverNote] = useState<string>('');
+  const [accPos, setAccPos] = useState<{ top: number; left: number }>({ top: 0, left: 8 });
+
+  const [szOpen, setSzOpen] = useState<boolean>(false);
+  const [szPos, setSzPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [szVal, setSzVal] = useState<number>(100);
+  const [fbOpen, setFbOpen] = useState<boolean>(false);
+  const [donateOpen, setDonateOpen] = useState<boolean>(false);
+
+  const donateBtnRef = useRef<HTMLButtonElement>(null);
+  const srcRef = useRef<HTMLTextAreaElement>(null);
+  const outRef = useRef<HTMLElement>(null);
+  const pvRef = useRef<HTMLDivElement>(null);
+  const lbInputRef = useRef<HTMLInputElement>(null);
+  const fImgRef = useRef<HTMLInputElement>(null);
+  const dlgNoRef = useRef<HTMLButtonElement>(null);
+  const accBtnRef = useRef<HTMLButtonElement>(null);
+  const accBoxRef = useRef<HTMLDivElement>(null);
+  const accQRef = useRef<HTMLInputElement>(null);
+
+  const imgsRef = useRef<Record<string, string>>({});
+  const curNRef = useRef<number | null>(null);
+  const curImgRef = useRef<HTMLImageElement | null>(null);
+  const hideBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCursorRef = useRef<[number, number] | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const immediatePreviewRef = useRef<boolean>(true);
+  const latestSrcRef = useRef<string>(src);
+  latestSrcRef.current = src;
+
+  const say = useCallback((t: string) => {
+    setMsg(t);
+    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = setTimeout(() => {
+      setMsg((cur) => (cur === t ? '' : cur));
+    }, 3000);
+  }, []);
+
+  const updatePreview = useCallback((text: string) => {
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (!outRef.current) return;
+    patchArticle(outRef.current, text, imgsRef.current);
+    resetAudioSound();
+  }, []);
+
+  useEffect(() => {
+    initAudioRuntime();
+    return () => {
+      if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (immediatePreviewRef.current) {
+      immediatePreviewRef.current = false;
+      updatePreview(src);
+    } else {
+      if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = setTimeout(() => {
+        previewTimerRef.current = null;
+        updatePreview(latestSrcRef.current);
+      }, 150);
+    }
+    if (pendingCursorRef.current && srcRef.current) {
+      const [a, b] = pendingCursorRef.current;
+      pendingCursorRef.current = null;
+      srcRef.current.focus();
+      srcRef.current.setSelectionRange(a, b);
+    }
+  }, [src, updatePreview]);
+
+  useEffect(() => {
+    const loadHash = async () => {
+      const h = window.location.hash.slice(1);
+      if (!h) {
+        document.body.classList.remove('view');
+        return;
+      }
+      if (h.length > 1 && (h[0] === 'e' || h[0] === 'v')) {
+        try {
+          const text = await unpack(h.slice(1));
+          immediatePreviewRef.current = true;
+          setSrc(text);
+          document.body.classList.toggle('view', h[0] === 'v');
+        } catch {
+          // ignore malformed hash
+        }
+      }
+    };
+    loadHash();
+    window.addEventListener('hashchange', loadHash);
+    return () => window.removeEventListener('hashchange', loadHash);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDlg((d) => (d.open ? { ...d, open: false } : d));
+        setLbOpen(false);
+        setLbKind(null);
+        setLbHit(false);
+        setLbFade(false);
+        setAccOpen(false);
+        setFbOpen(false);
+        setDonateOpen((wasOpen) => {
+          if (wasOpen && document.activeElement?.closest('#donateWrap')) {
+            requestAnimationFrame(() => donateBtnRef.current?.focus());
+          }
+          return false;
+        });
+      }
+    };
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (!target.closest('#szbar') && !target.closest('.im img')) {
+        setSzOpen(false);
+      }
+      if (!target.closest('#acc') && !target.closest('#bAcc')) {
+        setAccOpen(false);
+      }
+      if (!target.closest('#donateWrap')) {
+        setDonateOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('click', onDocClick);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('click', onDocClick);
+    };
+  }, []);
+
+  const showBar = useCallback((img: HTMLImageElement) => {
+    if (document.body.classList.contains('view')) return;
+    if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
+    curImgRef.current = img;
+    const fig = img.closest('.im') as HTMLElement | null;
+    curNRef.current = fig ? +(fig.dataset.n || 0) : 0;
+    const pv = pvRef.current;
+    const out = outRef.current;
+    if (!pv || !out) return;
+    const r = img.getBoundingClientRect();
+    const p = pv.getBoundingClientRect();
+    setSzPos({
+      top: r.top - p.top + pv.scrollTop + 8,
+      left: r.left - p.left + pv.scrollLeft + 8,
+    });
+    const cs = getComputedStyle(out);
+    const colW = out.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const pct = Math.round((r.width / colW) * 100);
+    setSzVal(Math.min(100, Math.max(10, pct)));
+    setSzOpen(true);
+  }, []);
+
+  const schedHide = useCallback(() => {
+    if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
+    hideBarTimerRef.current = setTimeout(() => {
+      setSzOpen(false);
+    }, 900);
+  }, []);
+
+  useEffect(() => {
+    const out = outRef.current;
+    if (!out) return;
+    const onMouseOver = (e: MouseEvent) => {
+      const im = (e.target as HTMLElement | null)?.closest('.im img') as HTMLImageElement | null;
+      if (im) showBar(im);
+    };
+    const onMouseOut = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('.im img')) schedHide();
+    };
+    const onClick = (e: MouseEvent) => {
+      const im = (e.target as HTMLElement | null)?.closest('.im img') as HTMLImageElement | null;
+      if (im) showBar(im);
+    };
+    out.addEventListener('mouseover', onMouseOver);
+    out.addEventListener('mouseout', onMouseOut);
+    out.addEventListener('click', onClick);
+    return () => {
+      out.removeEventListener('mouseover', onMouseOver);
+      out.removeEventListener('mouseout', onMouseOut);
+      out.removeEventListener('click', onClick);
+    };
+  }, [showBar, schedHide]);
+
+  const fadeBar = useCallback(() => {
+    setLbFade(true);
+    setTimeout(() => {
+      setLbOpen(false);
+      setLbFade(false);
+      setLbKind(null);
+      setLbHit(false);
+    }, 300);
+  }, []);
+
+  const share = async (kind: 'e' | 'v') => {
+    if (!src.trim()) {
+      say('Nothing to share yet');
+      return;
+    }
+    try {
+      const packed = await pack(src);
+      setLbUrl(getShareBaseUrl() + '#' + kind + packed);
+      setLbNote(
+        Object.keys(imgsRef.current).some((k) => src.includes(k))
+          ? 'Note: Images added from your computer are not included in the link.'
+          : ''
+      );
+      setLbKind(kind);
+      setLbHit(false);
+      setLbFade(false);
+      setLbOpen(true);
+      requestAnimationFrame(() => {
+        lbInputRef.current?.select();
+      });
+    } catch {
+      say('Couldn’t make a link here');
+    }
+  };
+
+  const handleCopyLink = async () => {
+    const inp = lbInputRef.current;
+    if (!inp) return;
+    inp.select();
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(inp.value);
+      ok = true;
+    } catch {
+      try {
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setLbHit(true);
+      setTimeout(fadeBar, 300);
+    } else {
+      say('Press Cmd/Ctrl+C to copy');
+    }
+  };
+
+  const handleTheme = () => {
+    const r = document.documentElement;
+    const dark = r.dataset.theme
+      ? r.dataset.theme === 'dark'
+      : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    r.dataset.theme = dark ? 'light' : 'dark';
+  };
+
+  const hasWork = () => !!src.trim() || Object.keys(imgsRef.current).length > 0;
+
+  const ask = (dialogMsg: string, label: string, fn: () => void) => {
+    setDlg({ open: true, msg: dialogMsg, yesLabel: label, action: fn });
+    requestAnimationFrame(() => dlgNoRef.current?.focus());
+  };
+
+  const doLoad = () => {
+    imgsRef.current = {};
+    immediatePreviewRef.current = true;
+    setSrc(SAMPLE);
+  };
+
+  const doClear = () => {
+    imgsRef.current = {};
+    immediatePreviewRef.current = true;
+    setSrc('');
+    setLbOpen(false);
+    setLbKind(null);
+    setLbHit(false);
+    requestAnimationFrame(() => srcRef.current?.focus());
+  };
+
+  const handleLoadExample = () => {
+    if (!hasWork()) {
+      doLoad();
+      return;
+    }
+    ask('This will clear everything and replace it with the example. This can’t be undone.', 'Replace', doLoad);
+  };
+
+  const handleClear = () => {
+    if (!hasWork()) {
+      doClear();
+      return;
+    }
+    ask('Clear everything? This can’t be undone.', 'Clear', doClear);
+  };
+
+  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const url = await readImg(f);
+      const base =
+        f.name
+          .replace(/[;[\]\n\r]/g, '')
+          .replace(/^:+/, '')
+          .trim() || 'image';
+      let name = base;
+      let n = 2;
+      while (imgsRef.current[name] && imgsRef.current[name] !== url) {
+        name = base.replace(/(\.\w+)?$/, '-' + n++ + '$1');
+      }
+      imgsRef.current[name] = url;
+      const code = '\n\n[image ' + name + '; caption ]\n\n';
+      const p = srcRef.current?.selectionStart != null ? srcRef.current.selectionStart : latestSrcRef.current.length;
+      const next = latestSrcRef.current.slice(0, p) + code + latestSrcRef.current.slice(p);
+      const q = p + code.length - 3;
+      pendingCursorRef.current = [q, q];
+      immediatePreviewRef.current = true;
+      setSrc(next);
+    } catch {
+      say('Couldn’t read that picture');
+    }
+  };
+
+  const setProp = (k: string, v: string) => {
+    const targetN = curNRef.current;
+    if (targetN === null) return;
+    let i = 0;
+    const next = latestSrcRef.current.replace(/\[image\b([\s\S]*?)\]/gi, (all, body: string, offset: number, full: string) => {
+      if (full[offset + all.length] === '(' && /^\([^)\n]+\)/.test(full.slice(offset + all.length))) return all;
+      if (body && !/^[:\s]/.test(body)) return all;
+      if (i++ !== targetN) return all;
+      let hit = false;
+      let updated = body.replace(
+        /(^|[;\n])(\s*)(caption|alt|width|align)(\s*:\s*|\s+)([^;\n]*)/gi,
+        (_s, a, b, name, sep) => {
+          if (name.toLowerCase() === k) {
+            hit = true;
+            return a + b + name + (sep.includes(':') ? ': ' : ' ') + v;
+          }
+          return _s;
+        }
+      );
+      if (!hit) updated = updated.replace(/\s*$/, '') + '; ' + k + ' ' + v;
+      return '[image' + updated + ']';
+    });
+    immediatePreviewRef.current = true;
+    setSrc(next);
+    requestAnimationFrame(() => {
+      const im = outRef.current?.querySelectorAll('.im img')[targetN] as HTMLImageElement | undefined;
+      if (im) showBar(im);
+      else setSzOpen(false);
+    });
+  };
+
+  const setWidth = (pct: number) => setProp('width', pct + '%');
+
+  const handleDownload = async () => {
+    try {
+      const claude = (window as unknown as { claude?: { use: (cap: string) => Promise<{ save: (arg: { filename: string; data: string }) => Promise<void> } | null> } }).claude;
+      const dl = claude ? await claude.use('downloads') : null;
+      if (!dl || !outRef.current) {
+        say('Download not available here');
+        return;
+      }
+      if (previewTimerRef.current) {
+        updatePreview(latestSrcRef.current);
+      }
+      await dl.save({ filename: 'article.html', data: exportDoc(outRef.current) });
+      say('Saved');
+    } catch (e) {
+      const err = e as { code?: string };
+      say(err && err.code === 'declined' ? 'Cancelled' : 'Download not available here');
+    }
+  };
+
+  const accCategories = useMemo(
+    () => ACC_ALL.map((x) => x.k).filter((k, i, a) => a.indexOf(k) === i),
+    []
+  );
+
+  const accRows = useMemo(() => {
+    const q = accQuery.trim().toLowerCase();
+    const out: Array<{ type: 'cat'; key: string; label: string } | { type: 'btn'; item: AccidentalItem; idx: number }> = [];
+    let last = '';
+    ACC_ALL.forEach((x, i) => {
+      if (accCat && x.k !== accCat) return;
+      if (q && x.n.toLowerCase().indexOf(q) < 0 && x.k.toLowerCase().indexOf(q) < 0) return;
+      if (!accCat && x.k !== last) {
+        out.push({ type: 'cat', key: 'cat-' + i, label: x.k });
+        last = x.k;
+      }
+      out.push({ type: 'btn', item: x, idx: i });
+    });
+    return out;
+  }, [accQuery, accCat]);
+
+  const toggleAccPicker = () => {
+    if (accOpen) {
+      setAccOpen(false);
+      return;
+    }
+    setAccOpen(true);
+    requestAnimationFrame(() => {
+      const btn = accBtnRef.current;
+      const box = accBoxRef.current;
+      if (btn && box) {
+        const r = btn.getBoundingClientRect();
+        setAccPos({
+          top: r.bottom + 6,
+          left: Math.max(8, Math.min(r.left, window.innerWidth - box.offsetWidth - 8)),
+        });
+      }
+      accQRef.current?.focus();
+    });
+  };
+
+  const insertAccidental = (idx: number) => {
+    const ch = ACC_ALL[idx].c;
+    const ta = srcRef.current;
+    const a = ta ? ta.selectionStart : latestSrcRef.current.length;
+    const z = ta ? ta.selectionEnd : latestSrcRef.current.length;
+    const next = latestSrcRef.current.slice(0, a) + ch + latestSrcRef.current.slice(z);
+    pendingCursorRef.current = [a + ch.length, a + ch.length];
+    immediatePreviewRef.current = true;
+    setSrc(next);
+  };
+
+  return (
+    <>
+      <div className="app">
+        <div className="top">
+          <h1>Text &amp; Intervals</h1>
+          <div id="donateWrap" className="donate-wrap">
+            <button
+              id="bDonate"
+              ref={donateBtnRef}
+              className="soft"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={donateOpen}
+              aria-controls="donateMenu"
+              onClick={() => setDonateOpen((o) => !o)}
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
+              Donate
+            </button>
+            <div id="donateMenu" role="menu" aria-label="Donation options" hidden={!donateOpen}>
+              <a
+                role="menuitem"
+                href="https://paypal.me/AdamDovG"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setDonateOpen(false)}
+              >
+                <span>PayPal</span>
+                <span className="donate-sub" aria-hidden="true">
+                  ↗
+                </span>
+              </a>
+              <a
+                role="menuitem"
+                href="https://venmo.com/u/Adam-Greenberg-44860"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setDonateOpen(false)}
+              >
+                <span>Venmo</span>
+                <span className="donate-sub">@Adam-Greenberg-44860 ↗</span>
+              </a>
+              <a
+                role="menuitem"
+                href="https://buy.stripe.com/bJe28s28Y8yA6xucHvefC00"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setDonateOpen(false)}
+              >
+                <span>Other payment options</span>
+                <span className="donate-sub">Stripe ↗</span>
+              </a>
+            </div>
+          </div>
+          <button id="bFeedback" className="soft" type="button" onClick={() => setFbOpen(true)}>
+            Send feedback
+          </button>
+          <span id="msg">{msg}</span>
+          <button
+            id="bAcc"
+            ref={accBtnRef}
+            type="button"
+            aria-haspopup="dialog"
+            title="Accidentals"
+            aria-label="Accidentals"
+            onClick={toggleAccPicker}
+          >
+            <span aria-hidden="true">{'\uE442'}</span>
+            <span aria-hidden="true">{'\uE444'}</span>
+          </button>
+          <button id="bTheme" type="button" onClick={handleTheme}>
+            Light / Dark
+          </button>
+          <button id="bEx" type="button" onClick={handleLoadExample}>
+            Load example
+          </button>
+          <button id="bImg" type="button" onClick={() => fImgRef.current?.click()}>
+            + Image
+          </button>
+          <input ref={fImgRef} type="file" id="fImg" accept="image/*" hidden onChange={handleImageSelected} />
+          <button id="bClear" type="button" onClick={handleClear}>
+            Clear
+          </button>
+          <button
+            id="bShareApp"
+            type="button"
+            className={lbOpen && lbKind === 'e' ? 'on' : undefined}
+            title="Opens the app with the text and codes loaded"
+            onClick={() => share('e')}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+            Document In App
+          </button>
+          <button
+            id="bShareOut"
+            type="button"
+            className={lbOpen && lbKind === 'v' ? 'on' : undefined}
+            title="Opens just the finished output"
+            onClick={() => share('v')}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+            Document Only
+          </button>
+          <button id="bDl" className="go" type="button" onClick={handleDownload}>
+            Download HTML
+          </button>
+        </div>
+
+        <div id="lbw">
+          <div className={lbFade ? 'linkbar fade' : 'linkbar'} id="lb" hidden={!lbOpen}>
+            <input
+              id="lbI"
+              ref={lbInputRef}
+              readOnly
+              value={lbUrl}
+              onCopy={() => {
+                setLbHit(true);
+                setTimeout(fadeBar, 400);
+              }}
+            />
+            <button id="lbC" type="button" className={lbHit ? 'hit' : undefined} onClick={handleCopyLink}>
+              Copy
+            </button>
+            <button
+              id="lbX"
+              type="button"
+              aria-label="Close"
+              onClick={() => {
+                setLbOpen(false);
+                setLbKind(null);
+                setLbHit(false);
+                setLbFade(false);
+              }}
+            >
+              ✕
+            </button>
+            <span id="lbT">{lbNote}</span>
+          </div>
+        </div>
+
+        <div className="panes">
+          <div className="ed">
+            <details>
+              <summary>How to write a keyboard</summary>
+              <p>
+                Put <code>[keys …]</code> (or <code>[key …]</code>, or just <code>[k …]</code>) anywhere in your text.
+                Settings like <code>caption</code> may come first, as long as the brackets also contain a{' '}
+                <code>keys</code> line. Separate settings with <code>;</code> or a new line (colons are optional except
+                inside otonal and utonal sequences).
+              </p>
+              <p>
+                <code>[keys 9/8 81/64 4/3]</code> ratios from the tonic (commas optional)
+                <br />
+                <code>[keys 0, 204, 408]</code> cents from the tonic
+                <br />
+                <code>[keys 64:72:81]</code> otonal sequence
+                <br />
+                <code>[keys 1/6:1/5:1/4]</code> utonal sequence: fractions separated by colons (the numerator can be more
+                than 1)
+                <br />
+                <code>[keys 17 EDO 0 3 6 10]</code> steps of an equal division of the octave (any whole number); the step
+                numbers show on the keys
+                <br />
+                <code>[keys C D Eb F# G3 bb2]</code> note names in equal temperament: <code>C</code> is middle C, a
+                number sets the octave, <code>#</code> is sharp, a lowercase <code>b</code> after a letter is flat.{' '}
+                <code>+</code> after a letter is a half sharp (50 cents up) and a lowercase <code>d</code> or{' '}
+                <code>-b-</code> after a letter is a half flat (50 cents down, rendered as a backwards flat or a flat
+                with a line through the stem), so <code>E+</code>, <code>Ed</code>, and <code>E-b-</code>; a lone{' '}
+                <code>d</code> is the note D. Octave numbers set the pitch but are not shown on the keys. Upper or
+                lower case both work.
+                <br />
+                <code>[keys step 9/8, 9/8]</code> each value is measured from the previous note (ratios or cents).
+                Shorthand: <code>[k s 9/8, 9/8]</code>
+                <br />
+                <code>tonic D3</code> or <code>D</code> or <code>220</code> (Hz); default is middle C<br />
+                <code>caption Pythagorean third</code> a title shown above the keyboard (don’t use a semicolon inside it)
+                <br />
+                <code>hide cents</code> on its own line, hides the small cents shown under the keys
+                <br />
+                <code>sound Oud</code> the sound for this keyboard only (Electronic tone, Sine wave, Organ, String
+                ensemble, Bowed string, Piano, Qanun, Oud). Keyboards without it use the sine wave. Readers can change
+                the sound with the wave button under any keyboard; their choice applies to every keyboard that has no{' '}
+                <code>sound</code> of its own.
+                <br />
+                <code>label key A, B, C</code> replaces what is printed on the keys
+                <br />
+                <code>label sub D, E, F</code> puts a label under the keys (below any steps)
+                <br />
+                <code>label sub cents</code> or <code>label sub ratio</code> fills the labels under the keys with the
+                cents or ratios automatically
+                <br />
+                <code>label step</code> adds the step sizes between the keys as ratios (<code>label step cents</code>{' '}
+                shows them in cents)
+                <br />
+                Always put <code>key</code>, <code>sub</code>, or <code>step</code> after <code>label</code>. Commas
+                are required for custom labels, and you can leave a slot blank (like <code>label sub , , third</code>)
+                to skip keys. <code>labels</code> also works.
+              </p>
+              <p>
+                Start a line with <code>#</code> for a title, <code>##</code> for a heading. Blank lines separate
+                paragraphs.
+              </p>
+              <p>
+                Text formatting: <code>**bold**</code>, <code>*italic*</code>, <code>__underline__</code>,{' '}
+                <code>[link text](https://…)</code>. Start a line with <code>&gt; </code> for a block quote,{' '}
+                <code>- </code> for a bulleted list, or <code>1. </code> for a numbered list (one item per line).
+              </p>
+              <p>
+                Images: <code>[image https://example.com/pic.jpg; caption …; alt description; width 60%]</code> (use a
+                direct link to an image file). Add <code>align left</code> or <code>align right</code> to wrap text
+                around a narrower picture (<code>center</code> centers it, <code>none</code> turns it off). Or click{' '}
+                <b>+ Image</b> to pick a picture from your computer: it is shrunk and stored in the article, so
+                it appears in <b>Download HTML</b> files but not in share links. A plain file name like{' '}
+                <code>figure1.png</code> also works if that file is uploaded next to this page. Hover over (or tap) a
+                picture in the output panel to resize it with the S / M / L buttons or the slider; this writes{' '}
+                <code>width</code> into the picture’s code.
+              </p>
+            </details>
+            <textarea
+              id="src"
+              ref={srcRef}
+              spellCheck={false}
+              value={src}
+              onChange={(e) => {
+                setSrc(e.target.value);
+                setSzOpen(false);
+              }}
+              placeholder="Paste your article here, then add [keys …] codes where you want keyboards."
+            />
+          </div>
+
+          <div className="pv" ref={pvRef}>
+            <main className="article" id="out" ref={outRef} />
+            <div
+              id="szbar"
+              hidden={!szOpen}
+              style={{ top: szPos.top + 'px', left: szPos.left + 'px' }}
+              onMouseEnter={() => {
+                if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
+              }}
+              onMouseLeave={schedHide}
+            >
+              <button type="button" data-w="33" onClick={() => setWidth(33)}>
+                S
+              </button>
+              <button type="button" data-w="60" onClick={() => setWidth(60)}>
+                M
+              </button>
+              <button type="button" data-w="100" onClick={() => setWidth(100)}>
+                L
+              </button>
+              <input
+                type="range"
+                id="szr"
+                min={10}
+                max={100}
+                step={1}
+                value={szVal}
+                aria-label="Picture width"
+                onInput={(e) => {
+                  const v = +(e.target as HTMLInputElement).value;
+                  setSzVal(v);
+                  if (curImgRef.current) curImgRef.current.style.width = v + '%';
+                }}
+                onChange={(e) => setWidth(+(e.target as HTMLInputElement).value)}
+              />
+              <span id="szv">{szVal}%</span>
+              <span className="sep" />
+              <button type="button" data-al="left" onClick={() => setProp('align', 'left')}>
+                Left
+              </button>
+              <button type="button" data-al="center" onClick={() => setProp('align', 'center')}>
+                Center
+              </button>
+              <button type="button" data-al="right" onClick={() => setProp('align', 'right')}>
+                Right
+              </button>
+              <button type="button" data-al="none" onClick={() => setProp('align', 'none')}>
+                None
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="acc"
+        ref={accBoxRef}
+        hidden={!accOpen}
+        role="dialog"
+        aria-label="Accidentals"
+        style={{ top: accPos.top + 'px', left: accPos.left + 'px' }}
+      >
+        <div className="accH">
+          <input
+            id="accQ"
+            ref={accQRef}
+            type="search"
+            placeholder="Search"
+            aria-label="Search accidentals"
+            value={accQuery}
+            onChange={(e) => setAccQuery(e.target.value)}
+          />
+          <select id="accC" aria-label="Category" value={accCat} onChange={(e) => setAccCat(e.target.value)}>
+            <option value="">All categories</option>
+            {accCategories.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+          <button id="accX" type="button" aria-label="Close" onClick={() => setAccOpen(false)}>
+            ✕
+          </button>
+        </div>
+        <div
+          id="accG"
+          onMouseOver={(e) => {
+            const b = (e.target as HTMLElement | null)?.closest('button');
+            if (!b) {
+              setAccHoverNote('');
+              return;
+            }
+            const idx = +(b.dataset.i || 0);
+            const ch = b.textContent || '';
+            const cp = ch.codePointAt(0);
+            setAccHoverNote(ACC_ALL[idx].n + ' · U+' + (cp !== undefined ? cp.toString(16).toUpperCase() : ''));
+          }}
+        >
+          {accRows.length === 0 ? (
+            <div className="accCat">No matches</div>
+          ) : (
+            accRows.map((row) =>
+              row.type === 'cat' ? (
+                <div key={row.key} className="accCat">
+                  {row.label}
+                </div>
+              ) : (
+                <button
+                  key={row.idx}
+                  type="button"
+                  data-i={row.idx}
+                  title={row.item.n}
+                  onClick={() => insertAccidental(row.idx)}
+                >
+                  <span>{row.item.c}</span>
+                </button>
+              )
+            )
+          )}
+        </div>
+        <div id="accN">{accHoverNote}</div>
+      </div>
+
+      <div
+        id="dlg"
+        hidden={!dlg.open}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setDlg((d) => ({ ...d, open: false }));
+        }}
+      >
+        <div className="dbox" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+          <p id="dlgT">{dlg.msg}</p>
+          <div className="dbtns">
+            <button id="dlgNo" ref={dlgNoRef} type="button" onClick={() => setDlg((d) => ({ ...d, open: false }))}>
+              Cancel
+            </button>
+            <button
+              id="dlgYes"
+              type="button"
+              onClick={() => {
+                const fn = dlg.action;
+                setDlg((d) => ({ ...d, open: false }));
+                if (fn) fn();
+              }}
+            >
+              {dlg.yesLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <FeedbackModal open={fbOpen} onClose={() => setFbOpen(false)} onSent={say} currentSrc={src} />
+    </>
+  );
+}

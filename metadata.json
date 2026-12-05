@@ -1,0 +1,6 @@
+{
+  "name": "Text & Intervals",
+  "description": "An interactive article editor and publisher for microtonal music and tuning theory with playable keyboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
