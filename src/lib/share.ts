@@ -10,25 +10,21 @@ export function getShareBaseUrl(): string {
 }
 
 export async function pack(t: string): Promise<string> {
-  const cs = new CompressionStream('deflate-raw');
-  const w = cs.writable.getWriter();
-  w.write(new TextEncoder().encode(t));
-  w.close();
-  const buf = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  const bytes = new TextEncoder().encode(t);
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const buf = new Uint8Array(await new Response(stream).arrayBuffer());
   let s = '';
-  buf.forEach((b) => {
-    s += String.fromCharCode(b);
-  });
+  for (let i = 0; i < buf.length; i++) {
+    s += String.fromCharCode(buf[i]);
+  }
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export async function unpack(t: string): Promise<string> {
   const bin = atob(t.replace(/-/g, '+').replace(/_/g, '/'));
-  const ds = new DecompressionStream('deflate-raw');
-  const w = ds.writable.getWriter();
-  w.write(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  w.close();
-  return new TextDecoder().decode(await new Response(ds.readable).arrayBuffer());
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new TextDecoder().decode(await new Response(stream).arrayBuffer());
 }
 
 export function exportDoc(outEl: HTMLElement): string {

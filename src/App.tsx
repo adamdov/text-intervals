@@ -61,6 +61,8 @@ export default function App() {
   const curNRef = useRef<number | null>(null);
   const curImgRef = useRef<HTMLImageElement | null>(null);
   const hideBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lbFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lbHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCursorRef = useRef<[number, number] | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -90,6 +92,8 @@ export default function App() {
     initAudioRuntime();
     return () => {
       if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
+      if (lbFadeTimerRef.current) clearTimeout(lbFadeTimerRef.current);
+      if (lbHideTimerRef.current) clearTimeout(lbHideTimerRef.current);
     };
   }, []);
 
@@ -227,9 +231,22 @@ export default function App() {
     };
   }, [showBar, schedHide]);
 
+  const clearLbTimers = useCallback(() => {
+    if (lbFadeTimerRef.current) {
+      clearTimeout(lbFadeTimerRef.current);
+      lbFadeTimerRef.current = null;
+    }
+    if (lbHideTimerRef.current) {
+      clearTimeout(lbHideTimerRef.current);
+      lbHideTimerRef.current = null;
+    }
+  }, []);
+
   const fadeBar = useCallback(() => {
     setLbFade(true);
-    setTimeout(() => {
+    if (lbHideTimerRef.current) clearTimeout(lbHideTimerRef.current);
+    lbHideTimerRef.current = setTimeout(() => {
+      lbHideTimerRef.current = null;
       setLbOpen(false);
       setLbFade(false);
       setLbKind(null);
@@ -237,12 +254,24 @@ export default function App() {
     }, 300);
   }, []);
 
+  const scheduleFadeBar = useCallback(
+    (delayMs: number) => {
+      clearLbTimers();
+      lbFadeTimerRef.current = setTimeout(() => {
+        lbFadeTimerRef.current = null;
+        fadeBar();
+      }, delayMs);
+    },
+    [clearLbTimers, fadeBar]
+  );
+
   const share = async (kind: 'e' | 'v') => {
     if (!src.trim()) {
       say('Nothing to share yet');
       return;
     }
     try {
+      clearLbTimers();
       const packed = await pack(src);
       setLbUrl(getShareBaseUrl() + '#' + kind + packed);
       setLbNote(
@@ -265,21 +294,25 @@ export default function App() {
   const handleCopyLink = async () => {
     const inp = lbInputRef.current;
     if (!inp) return;
+    inp.focus();
     inp.select();
     let ok = false;
     try {
-      await navigator.clipboard.writeText(inp.value);
-      ok = true;
+      ok = document.execCommand('copy');
     } catch {
+      ok = false;
+    }
+    if (!ok && navigator.clipboard?.writeText) {
       try {
-        ok = document.execCommand('copy');
+        await navigator.clipboard.writeText(inp.value);
+        ok = true;
       } catch {
         ok = false;
       }
     }
     if (ok) {
       setLbHit(true);
-      setTimeout(fadeBar, 300);
+      scheduleFadeBar(300);
     } else {
       say('Press Cmd/Ctrl+C to copy');
     }
@@ -396,16 +429,29 @@ export default function App() {
 
   const handleDownload = async () => {
     try {
-      const claude = (window as unknown as { claude?: { use: (cap: string) => Promise<{ save: (arg: { filename: string; data: string }) => Promise<void> } | null> } }).claude;
-      const dl = claude ? await claude.use('downloads') : null;
-      if (!dl || !outRef.current) {
+      if (!outRef.current) {
         say('Download not available here');
         return;
       }
       if (previewTimerRef.current) {
         updatePreview(latestSrcRef.current);
       }
-      await dl.save({ filename: 'article.html', data: exportDoc(outRef.current) });
+      const html = exportDoc(outRef.current);
+      const claude = (window as unknown as { claude?: { use: (cap: string) => Promise<{ save: (arg: { filename: string; data: string }) => Promise<void> } | null> } }).claude;
+      const dl = claude ? await claude.use('downloads') : null;
+      if (dl) {
+        await dl.save({ filename: 'article.html', data: html });
+      } else {
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'article.html';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
       say('Saved');
     } catch (e) {
       const err = e as { code?: string };
@@ -610,7 +656,7 @@ export default function App() {
               value={lbUrl}
               onCopy={() => {
                 setLbHit(true);
-                setTimeout(fadeBar, 400);
+                scheduleFadeBar(400);
               }}
             />
             <button id="lbC" type="button" className={lbHit ? 'hit' : undefined} onClick={handleCopyLink}>
@@ -621,6 +667,7 @@ export default function App() {
               type="button"
               aria-label="Close"
               onClick={() => {
+                clearLbTimers();
                 setLbOpen(false);
                 setLbKind(null);
                 setLbHit(false);
