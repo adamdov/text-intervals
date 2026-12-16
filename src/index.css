@@ -37,6 +37,7 @@
 .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); min-height: 0; }
 .ed { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
 .ed textarea { flex: 1; border: 0; resize: none; padding: 1rem; font: .95rem/1.55 ui-monospace, Menlo, Consolas, Intervals Accidentals, monospace; background: var(--bgsoft); color: var(--ink); min-height: 14rem; }
+.ed textarea.sync-gutter { cursor: default; }
 .ed textarea:focus { outline: none; }
 
 details { padding: .6rem 1rem; font-size: .85rem; border-bottom: 1px solid var(--line); color: var(--mute); }

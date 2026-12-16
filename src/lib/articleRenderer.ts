@@ -1,33 +1,168 @@
-export const SAMPLE = `# Three ways to hear a third
+export const SAMPLE = `# Examples!
 
-Stack two whole tones of 9/8 and you get the Pythagorean major third. It is wider than the third in equal temperament, and noticeably brighter. Click the squares to hear each note against the tonic.
+***Text & Intervals*** allows you to seamlessly integrate interactive virtual keyboards into your writing.
 
-[keys 9/8, 81/64
- caption Figure 1. The Pythagorean major third]
+Use a simple code to create a keyboard, entering the intervals as ratios, cents, otonal or utonal series, EDO steps, or note names in 12 or 24 TET. 
 
-The same notes reached by two equal steps of 9/8 followed by a limma, written as successive intervals:
+# Creating a Keyboard with Ratios, Cents, or Otonal Series
 
-[keys steps 9/8, 9/8, 256/243]
 
-A just major triad is the segment 4:5:6 of the harmonic series. Here it sits on D below middle C:
+## Ratios From the Tonic
 
-[keys 4:5:6
- tonic D3
- label sub D, F♯, A]
+In this first example, the intervals are entered in ratios relative to the tonic (1/1). Click on the keys for sound. Double-click to sustain.
 
-Neutral thirds fall between major and minor. Here is one near 350 cents, with the fifth above it:
+[keys: 1/1, 256/243, 32/27, 4/3
+caption: Diatonic tetrachord in Pythagorean tuning]
 
-[keys 0, 350, 702
- label sub tonic, neutral third, fifth]
+## Cents From the Tonic
 
-Equal divisions of the octave work too. In 24-EDO every step is a quarter tone, so step 7 lands on a neutral third. Here are steps 0, 4, 7, 10, and 14, with their cents underneath:
+Here the intervals are entered as cents. This is an approximation of the first example, in 12 tone equal temperament.
 
-[keys 24 EDO 0 4 7 10 14
- label sub cents]
+[keys: 0, 100,300, 500
+caption: Diatonic tetrachord in 12 TET]
 
-Higher in the series the steps get small. The harmonics 11 through 14:
+## Ratios as Steps
 
-[keys 11:12:13:14]
+Enter intervals as steps between adjacent keys using ratios or cents. This example shows al-Shirazi's Hijaz tetrachord, highlighting its superparticular ratios.
+
+[keys: step: 12/11, 7/6, 22/21
+caption: Al-Shirazi's Hijaz Tetrachord]
+
+## Cents as Steps
+
+Here's a Golden Ratio 8-note octave scale built from 5 large steps (175.1¢) and 3 small steps (108.2¢), where each large step is precisely φ (1.618) times wider than each small step.
+
+[keys: steps:  175.08, 175.08, 108.20, 175.08, 175.08, 108.20,  175.08,  108.20
+caption: Octatonic Golden Ratio Scale]
+
+
+## Otonal Series
+
+You can enter intervals in the form of an otonal series. Utonal series work too.
+
+Ptolemy's equable diatonic tetrachord is represented by harmonics nine through twelve:
+[keys: 9:10:11:12
+caption: Ptolemy's Equable Diatonic Tetrachord]
+
+
+
+# Labeling Keys, Changing the Tonic, Hiding Cents
+
+Here the intervals are entered as ratios, but the keys are labeled with parallage (Byzantine solfège). Modal roles are indicated below the keys. 
+
+The tonic is C4 (middle C) by default, but here it is set to G3. 
+
+When keys are entered as ratios, otonal / utonal series or EDO's, cents appear below the keys by default, but here they are hidden.
+
+[keys: 1/1, 13/12, 26/21, 4/3, 3/2, 13/8, 13/7, 2/1
+label: keys:  Νη, Πα, Βου, Γα, Δι, Δι, Κε, Ζω
+label: sub: Tonic, , Pivot 3rd, , Domi-nant, , , Octave
+hide cents
+tonic: G3
+caption: Neobyzantine Ἦχος Δεύτερος - Echos Deuteros. Just ratios derived by Antonije Tot.]
+
+Here, intervals are added to the same keyboard, below the keys:
+
+[keys: 1/1, 13/12, 26/21, 4/3, 3/2, 13/8, 13/7, 2/1
+label: keys: Νη, Πα, Βου, Γα, Δι, Δι, Κε, Ζω
+label: sub: ratios
+tonic: G3
+]
+
+And as steps:
+
+[keys: 1/1, 13/12, 26/21, 4/3, 3/2, 13/8, 13/7, 2/1
+label: keys: Νη, Πα, Βου, Γα, Δι, Δι, Κε, Ζω
+label: steps
+tonic: G3
+]
+
+You can also set the tonic to a specific frequency in Hz:
+
+[keys: 1/1, 12/11, 27/22
+label: steps
+tonic: 430
+caption: Sikah Trichord on A 430 Hz]
+
+# Equal Divisons of the Octave
+
+You can create a keyboard from any EDO.
+
+Here's an example showing how 53 EDO can be used to approximate both 3-limit and 5-limit intervals.
+
+[keys: 53 EDO: 0, 9, 17, 22, 31, 39, 48, 53
+label: sub: 1/1, ~9/8, ~5/4, ~4/3, ~3/2, ~5/3, ~15/8, 2/1
+caption: 5-limit major scale approximated in 53 EDO steps]
+
+# Letter Names
+
+You can enter notes in 12 TET or 24 TET using letter names with octave numbers. Octave number is 4 by default, and keys render with note names only.
+
+***When used in a keyboard:***
+
+- b after a letter name renders as \uE441
+
+- # renders as ♯
+
+- d renders as \uE443
+
+- -b- renders as \uE442
+
+- + renders as \uE282
+
+- Both -b- and d flatten the note by 50¢. The only difference is how they appear on the keys.
+
+[keys G3, Ad3, Bb3, C, D, E-b-, F, G
+caption: Huseyni Scale on G in 24 TET]
+
+# Formatting, Shortcuts, & Tip
+
+## Formatting
+
+*Italics:* add one asterisk on either side
+
+**Bold:** add two asterisks on either side.
+
+***Bold Italics:*** add three asterisks on either side.
+
+__Underscore__: add two underscores on either side.
+
+> For drop quote, type > at the beginning of the line. Isn't this fun?
+
+- use hyphens for
+- a bullet list
+
+1. Use numbers followed by .
+2. for a numbered list
+3. One number per line
+
+You can add a hyperlink in this format: [link text](https://…)
+
+For example: [this is a cool polychronic metronome app](https://polychronic.netlify.app)
+
+## Shortcuts
+
+
+- you can omit : except when separating an otonal or utonal sequence.
+- you can use k for keys:
+- and k\u00A0s\u00A0\u00A0for keys: step:
+- when entering intervals as cents or ratios from tonic, you can omit the first number (1/1 or 0 cents)
+
+Examples:
+
+[k 12:13:14:16
+caption Bayati Tetrachord as Otonal Series]
+
+[k s 9/8, 12/11, 88/81
+caption Zalzal's Rast Tetrachord]
+
+## Tip
+
+Because the left and right panels scroll independently, it's easy to get out of sync.
+
+To bring the left panel into alignment with the right, double-click any open space in the right panel (including the margins, between blocks, or beside keys and buttons).
+
+To bring the right panel in line with the left, double-click in the margin around the edge of the left panel, where the cursor turns into an arrow.
 `;
 
 export const SOUND_LIST: ReadonlyArray<[string, string]> = [
@@ -125,7 +260,8 @@ type KeyList = KeyNote[] & {
 function parseTonic(s: string): number {
   const t = s.trim();
   if (!t) return 261.6256;
-  if (/^\d+(\.\d+)?$/.test(t)) return +t;
+  const hm = t.match(/^(\d+(?:\.\d+)?)(?:\s*hz)?$/i);
+  if (hm) return +hm[1];
   const m = t.match(/^([A-Ga-g])(#|♯|b|♭|x)?(-?\d+)?$/);
   if (!m) {
     throw new Error('Can’t read tonic “' + t + '”. Use a pitch like D3, a pitch class like D, or Hz like 220.');
@@ -152,10 +288,10 @@ function pitchOf(t: string): ParsedPitch | null {
   const symMap: Record<string, string> = {
     '#': '♯',
     '♯': '♯',
-    b: '♭',
+    b: '\uE441',
     '♭': '♭',
     '+': '\uE000',
-    d: '\uE001',
+    d: '\uE443',
     '-b-': '\uE442',
   };
   const pc = pcMap[m[1].toUpperCase()];
@@ -440,7 +576,18 @@ function gridHTML(ns: KeyList): string {
 
 const fs = (m: number): number => (m <= 2 ? 1.05 : m === 3 ? 0.9 : m === 4 ? 0.75 : m === 5 ? 0.62 : 0.52);
 const fam = (z: number): string => (z < 0.75 ? ';font-family:Helvetica,Arial,Intervals Accidentals,sans-serif' : '');
-const accw = (s: string): string => s.replace(/[\uE260-\uE4FF]+/g, '<span class="acc">$&</span>');
+const accw = (s: string): string =>
+  s.replace(
+    /(&(?:amp|lt|gt|quot|#39);)|([\p{L}\p{N}])([\uE260-\uE4FF]+)|[\uE260-\uE4FF]+/gu,
+    (m, ent: string | undefined, ch: string | undefined, acc: string | undefined) => {
+      if (ent) return ent;
+      if (ch && acc) {
+        const isKm = acc[0] === '\uE441' && /\p{L}/u.test(ch);
+        return ch + '<span class="' + (isKm ? 'acc acc-km' : 'acc') + '">' + acc + '</span>';
+      }
+      return '<span class="acc acc-solo">' + m + '</span>';
+    }
+  );
 const gl = (s: string): string =>
   accw(s)
     .replace(
@@ -666,11 +813,12 @@ function imgHTML(raw: string, n: number, imgs: Record<string, string>): string {
 }
 
 function fmtInline(s: string): string {
-  return esc(s)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/__(.+?)__/g, '<u>$1</u>')
-    .replace(/\*([^\s*](?:.*?[^\s*])?)\*/g, '<em>$1</em>')
-    .replace(/[\uE260-\uE4FF]+/g, '<span class="acc">$&</span>');
+  return accw(
+    esc(s)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/__(.+?)__/g, '<u>$1</u>')
+      .replace(/\*([^\s*](?:.*?[^\s*])?)\*/g, '<em>$1</em>')
+  );
 }
 
 function renderAnchor(label: string, rawUrl: string): string | null {
@@ -786,6 +934,8 @@ interface BlockSpec {
   kind: 'txt' | 'kb' | 'img';
   key: string;
   raw: string;
+  srcStart: number;
+  srcEnd: number;
   cachedTxt?: CachedTxtBlock;
   kbHtml?: string;
   parsedImg?: ParsedImg;
@@ -797,6 +947,8 @@ interface TrackedNode {
   kind: 'txt' | 'kb' | 'img';
   key: string;
   raw: string;
+  srcStart: number;
+  srcEnd: number;
   resolvedSrc?: string;
   imgErr?: boolean;
   imgN?: number;
@@ -858,6 +1010,8 @@ function trackedFromSpec(el: Element, spec: BlockSpec): TrackedNode {
       kind: 'img',
       key: spec.key,
       raw: spec.raw,
+      srcStart: spec.srcStart,
+      srcEnd: spec.srcEnd,
       resolvedSrc: spec.parsedImg?.resolvedSrc,
       imgErr: spec.imgErrHtml !== undefined,
       imgN: spec.parsedImg?.n,
@@ -868,6 +1022,8 @@ function trackedFromSpec(el: Element, spec: BlockSpec): TrackedNode {
     kind: spec.kind,
     key: spec.key,
     raw: spec.raw,
+    srcStart: spec.srcStart,
+    srcEnd: spec.srcEnd,
   };
 }
 
@@ -889,12 +1045,19 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
     return base + '#' + n;
   };
 
-  const pushParaBlocks = (slice: string) => {
+  const pushParaBlocks = (slice: string, baseOffset: number) => {
     if (!slice) return;
-    const parts = slice.split(/\n\s*\n/);
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i].trim();
-      if (!p) continue;
+    const sepRe = /\n\s*\n/g;
+    let pos = 0;
+    let sepMatch: RegExpExecArray | null;
+    const emitPart = (rawStart: number, rawEnd: number) => {
+      const rawPart = slice.slice(rawStart, rawEnd);
+      const leadWs = rawPart.length - rawPart.trimStart().length;
+      const trailWs = rawPart.length - rawPart.trimEnd().length;
+      const p = rawPart.trim();
+      if (!p) return;
+      const srcStart = baseOffset + rawStart + leadWs;
+      const srcEnd = baseOffset + rawEnd - trailWs;
       let cached = nextTxtCache.get(p) || state!.txtCache.get(p);
       if (!cached) cached = paraBlock(p);
       nextTxtCache.set(p, cached);
@@ -902,9 +1065,16 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
         kind: 'txt',
         key: nextKey('txt:' + p),
         raw: p,
+        srcStart,
+        srcEnd,
         cachedTxt: cached,
       });
+    };
+    while ((sepMatch = sepRe.exec(slice))) {
+      emitPart(pos, sepMatch.index);
+      pos = sepMatch.index + sepMatch[0].length;
     }
+    emitPart(pos, slice.length);
   };
 
   const re = new RegExp(BLOCK_RE.source, 'gi');
@@ -917,8 +1087,10 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
     const lead = /^(keys?|k|image)$/.test(m[1].toLowerCase());
     if (!lead && !/(^|[;\n])\s*(keys?|k)(?:\s*:|\s+)/i.test(m[2])) continue;
 
-    pushParaBlocks(src.slice(last, m.index));
+    pushParaBlocks(src.slice(last, m.index), last);
     const raw = m[0];
+    const srcStart = m.index;
+    const srcEnd = re.lastIndex;
     if (m[1].toLowerCase() === 'image') {
       const n = imgN++;
       try {
@@ -927,6 +1099,8 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
           kind: 'img',
           key: nextKey('img:' + parsedImg.u),
           raw,
+          srcStart,
+          srcEnd,
           parsedImg,
         });
       } catch (e) {
@@ -935,6 +1109,8 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
           kind: 'img',
           key: nextKey('imgerr:' + raw),
           raw,
+          srcStart,
+          srcEnd,
           imgErrHtml: '<p class="err">Image not shown: ' + esc(msg) + '</p>',
         });
       }
@@ -953,12 +1129,14 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
         kind: 'kb',
         key: nextKey('kb:' + raw),
         raw,
+        srcStart,
+        srcEnd,
         kbHtml,
       });
     }
     last = re.lastIndex;
   }
-  pushParaBlocks(src.slice(last));
+  pushParaBlocks(src.slice(last), last);
 
   state.txtCache = nextTxtCache;
   state.kbCache = nextKbCache;
@@ -986,6 +1164,8 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
   }
 
   const syncMatched = (oldNode: TrackedNode, spec: BlockSpec): TrackedNode => {
+    oldNode.srcStart = spec.srcStart;
+    oldNode.srcEnd = spec.srcEnd;
     if (spec.kind !== 'img') return oldNode;
     if (
       !oldNode.imgErr &&
@@ -1061,6 +1241,8 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
           }
           spare.key = spec.key;
           spare.raw = spec.raw;
+          spare.srcStart = spec.srcStart;
+          spare.srcEnd = spec.srcEnd;
           middleResolved[j - head] = spare;
           continue;
         }
@@ -1087,5 +1269,17 @@ export function patchArticle(outEl: HTMLElement, src: string, imgs: Record<strin
   }
 
   state.nodes = nextNodes;
+}
+
+export interface RenderedBlockRange {
+  el: Element;
+  srcStart: number;
+  srcEnd: number;
+}
+
+export function getBlockRanges(outEl: HTMLElement): RenderedBlockRange[] {
+  const state = patchStates.get(outEl);
+  if (!state) return [];
+  return state.nodes.map((n) => ({ el: n.el, srcStart: n.srcStart, srcEnd: n.srcEnd }));
 }
 

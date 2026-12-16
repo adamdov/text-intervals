@@ -5,8 +5,9 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ACC_ALL, AccidentalItem } from './data/accidentals';
-import { patchArticle, SAMPLE } from './lib/articleRenderer';
+import { getBlockRanges, patchArticle, SAMPLE } from './lib/articleRenderer';
 import { initAudioRuntime, resetAudioSound } from './lib/audioRuntime';
+import { isEditorGutterHit, syncEditorToPreview, syncPreviewToEditor } from './lib/scrollSync';
 import { exportDoc, getShareBaseUrl, pack, readImg, unpack } from './lib/share';
 import { FeedbackModal } from './components/FeedbackModal';
 
@@ -511,6 +512,70 @@ export default function App() {
     setSrc(next);
   };
 
+  const handleEditorDoubleClick = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    const ta = srcRef.current;
+    const pv = pvRef.current;
+    const out = outRef.current;
+    if (!ta || !pv || !out) return;
+    if (!isEditorGutterHit(ta, e.clientX, e.clientY)) return;
+    if (previewTimerRef.current) {
+      updatePreview(latestSrcRef.current);
+    }
+    syncPreviewToEditor(ta, pv, latestSrcRef.current, getBlockRanges(out), e.clientY);
+  };
+
+  const handleEditorMouseMove = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    const ta = srcRef.current;
+    if (!ta) return;
+    const hit = e.buttons === 0 && isEditorGutterHit(ta, e.clientX, e.clientY);
+    ta.classList.toggle('sync-gutter', hit);
+  };
+
+  const handleEditorMouseLeave = () => {
+    srcRef.current?.classList.remove('sync-gutter');
+  };
+
+  const handlePreviewDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (document.body.classList.contains('view')) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('button, a, input, select, textarea, summary, table, img, .smenu, #szbar, .k')) {
+      return;
+    }
+    const ta = srcRef.current;
+    const pv = pvRef.current;
+    const out = outRef.current;
+    if (!ta || !pv || !out) return;
+    const pvRect = pv.getBoundingClientRect();
+    if (e.clientX - pvRect.left >= pv.clientWidth) return;
+    const sel = window.getSelection();
+    if (
+      sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      sel.toString().trim().length > 0 &&
+      sel.anchorNode &&
+      pv.contains(sel.anchorNode)
+    ) {
+      const rects = Array.from(sel.getRangeAt(0).getClientRects());
+      const hitText = rects.some(
+        (r) =>
+          r.width > 0 &&
+          r.height > 0 &&
+          e.clientX >= r.left &&
+          e.clientX <= r.right &&
+          e.clientY >= r.top &&
+          e.clientY <= r.bottom
+      );
+      if (hitText) return;
+      sel.removeAllRanges();
+    }
+    if (previewTimerRef.current) {
+      updatePreview(latestSrcRef.current);
+    }
+    syncEditorToPreview(pv, ta, latestSrcRef.current, getBlockRanges(out), e.clientY);
+  };
+
   return (
     <>
       <div className="app">
@@ -587,7 +652,7 @@ export default function App() {
             Light / Dark
           </button>
           <button id="bEx" type="button" onClick={handleLoadExample}>
-            Load example
+            Example
           </button>
           <button id="bImg" type="button" onClick={() => fImgRef.current?.click()}>
             + Image
@@ -683,7 +748,7 @@ export default function App() {
         <div className="panes">
           <div className="ed">
             <details>
-              <summary>How to write a keyboard</summary>
+              <summary>Guide</summary>
               <p>
                 Put <code>[keys …]</code> (or <code>[key …]</code>, or just <code>[k …]</code>) anywhere in your text.
                 Settings like <code>caption</code> may come first, as long as the brackets also contain a{' '}
@@ -757,12 +822,21 @@ export default function App() {
                 picture in the output panel to resize it with the S / M / L buttons or the slider; this writes{' '}
                 <code>width</code> into the picture’s code.
               </p>
+              <p>
+                Aligning panels: To bring the left panel into alignment with the right, double-click any open space in
+                the right panel (including the margins, between blocks, or beside keys and buttons). To bring the right
+                panel in line with the left, double-click in the margin around the edge of the left panel, where the
+                cursor turns into an arrow.
+              </p>
             </details>
             <textarea
               id="src"
               ref={srcRef}
               spellCheck={false}
               value={src}
+              onDoubleClick={handleEditorDoubleClick}
+              onMouseMove={handleEditorMouseMove}
+              onMouseLeave={handleEditorMouseLeave}
               onChange={(e) => {
                 setSrc(e.target.value);
                 setSzOpen(false);
@@ -771,7 +845,7 @@ export default function App() {
             />
           </div>
 
-          <div className="pv" ref={pvRef}>
+          <div className="pv" ref={pvRef} onDoubleClick={handlePreviewDoubleClick}>
             <main className="article" id="out" ref={outRef} />
             <div
               id="szbar"
