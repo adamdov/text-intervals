@@ -13,7 +13,6 @@
 #bAcc::before { content: "\200b"; }
 #bAcc span { font-family: Intervals Accidentals, Lato, sans-serif; font-size: 1.25rem; line-height: 0; position: relative; top: .02em; }
 #bAcc span + span { margin-left: .12rem; }
-#bShareApp svg, #bShareOut svg { vertical-align: -1.5px; margin-right: .35rem; }
 #bDonate { color: #1f7a4a; border-color: #1f7a4a; }
 #bDonate:hover, #bDonate[aria-expanded="true"] { background: rgba(31, 122, 74, .12); }
 #bDonate svg { vertical-align: -1px; margin-right: .35rem; }
@@ -32,7 +31,18 @@
 #donateMenu a { display: flex; align-items: baseline; justify-content: space-between; gap: .85rem; padding: .48rem .65rem; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: .85rem; line-height: 1.3; white-space: nowrap; }
 #donateMenu a:hover, #donateMenu a:focus-visible { background: var(--tint); outline: none; }
 #donateMenu a:focus-visible { box-shadow: 0 0 0 2px var(--acc) inset; }
-#donateMenu .donate-sub { font-size: .75rem; color: var(--mute); }
+.donate-wrap .donate-sub, #donateMenu .donate-sub { font-size: .75rem; color: var(--mute); }
+
+.share-wrap { position: relative; display: inline-flex; }
+#shareMenu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 15; min-width: 15.5rem; max-width: calc(100vw - 1rem); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3); padding: .35rem; display: flex; flex-direction: column; gap: .15rem; }
+#shareMenu.align-left { right: auto; left: 0; }
+#shareMenu[hidden] { display: none; }
+#shareMenu button { display: flex; flex-direction: column; align-items: flex-start; gap: .12rem; width: 100%; border: 0; border-radius: 6px; background: transparent; color: var(--ink); padding: .48rem .65rem; text-align: left; font-size: .85rem; line-height: 1.3; cursor: pointer; }
+#shareMenu button:hover, #shareMenu button:focus-visible { background: var(--tint); outline: none; }
+#shareMenu button:focus-visible { box-shadow: 0 0 0 2px var(--acc) inset; }
+#shareMenu button.sel { background: var(--tint); }
+#shareMenu .share-title { font-weight: 600; }
+#shareMenu .share-sub { font-size: .75rem; color: var(--mute); }
 
 .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); min-height: 0; }
 .ed { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; }
@@ -124,4 +134,4 @@ details p { margin: .5rem 0; }
 /* Restore list markers & inline SVGs overridden by Tailwind Preflight */
 .article ul { list-style: disc; }
 .article ol { list-style: decimal; }
-svg.hs, #bDonate svg, #bShareApp svg, #bShareOut svg, .ctl button svg { display: inline-block; }
+svg.hs, #bDonate svg, .ctl button svg { display: inline-block; }

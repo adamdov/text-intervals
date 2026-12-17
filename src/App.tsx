@@ -46,8 +46,12 @@ export default function App() {
   const [szVal, setSzVal] = useState<number>(100);
   const [fbOpen, setFbOpen] = useState<boolean>(false);
   const [donateOpen, setDonateOpen] = useState<boolean>(false);
+  const [shareMenuOpen, setShareMenuOpen] = useState<boolean>(false);
+  const [shareMenuAlignLeft, setShareMenuAlignLeft] = useState<boolean>(false);
 
   const donateBtnRef = useRef<HTMLButtonElement>(null);
+  const shareBtnRef = useRef<HTMLButtonElement>(null);
+  const shareMenuRef = useRef<HTMLDivElement>(null);
   const srcRef = useRef<HTMLTextAreaElement>(null);
   const outRef = useRef<HTMLElement>(null);
   const pvRef = useRef<HTMLDivElement>(null);
@@ -156,6 +160,12 @@ export default function App() {
           }
           return false;
         });
+        setShareMenuOpen((wasOpen) => {
+          if (wasOpen && document.activeElement?.closest('#shareWrap')) {
+            requestAnimationFrame(() => shareBtnRef.current?.focus());
+          }
+          return false;
+        });
       }
     };
     const onDocClick = (e: MouseEvent) => {
@@ -169,6 +179,9 @@ export default function App() {
       }
       if (!target.closest('#donateWrap')) {
         setDonateOpen(false);
+      }
+      if (!target.closest('#shareWrap')) {
+        setShareMenuOpen(false);
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -266,7 +279,24 @@ export default function App() {
     [clearLbTimers, fadeBar]
   );
 
+  const toggleShareMenu = () => {
+    if (shareMenuOpen) {
+      setShareMenuOpen(false);
+      return;
+    }
+    setShareMenuOpen(true);
+    requestAnimationFrame(() => {
+      const btn = shareBtnRef.current;
+      const menu = shareMenuRef.current;
+      if (btn && menu) {
+        const r = btn.getBoundingClientRect();
+        setShareMenuAlignLeft(r.right < menu.offsetWidth + 8);
+      }
+    });
+  };
+
   const share = async (kind: 'e' | 'v') => {
+    setShareMenuOpen(false);
     if (!src.trim()) {
       say('Nothing to share yet');
       return;
@@ -661,52 +691,47 @@ export default function App() {
           <button id="bClear" type="button" onClick={handleClear}>
             Clear
           </button>
-          <button
-            id="bShareApp"
-            type="button"
-            className={lbOpen && lbKind === 'e' ? 'on' : undefined}
-            title="Opens the app with the text and codes loaded"
-            onClick={() => share('e')}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="13"
-              height="13"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <div id="shareWrap" className="share-wrap">
+            <button
+              id="bShare"
+              ref={shareBtnRef}
+              type="button"
+              className={lbOpen || shareMenuOpen ? 'on' : undefined}
+              aria-haspopup="menu"
+              aria-expanded={shareMenuOpen}
+              aria-controls="shareMenu"
+              onClick={toggleShareMenu}
             >
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-            </svg>
-            Document In App
-          </button>
-          <button
-            id="bShareOut"
-            type="button"
-            className={lbOpen && lbKind === 'v' ? 'on' : undefined}
-            title="Opens just the finished output"
-            onClick={() => share('v')}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="13"
-              height="13"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+              Create Link
+            </button>
+            <div
+              id="shareMenu"
+              ref={shareMenuRef}
+              role="menu"
+              aria-label="Link options"
+              className={shareMenuAlignLeft ? 'align-left' : undefined}
+              hidden={!shareMenuOpen}
             >
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-            </svg>
-            Document Only
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={lbOpen && lbKind === 'v' ? 'sel' : undefined}
+                onClick={() => share('v')}
+              >
+                <span className="share-title">Document only</span>
+                <span className="share-sub">Reader view without the editor</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={lbOpen && lbKind === 'e' ? 'sel' : undefined}
+                onClick={() => share('e')}
+              >
+                <span className="share-title">Editable copy</span>
+                <span className="share-sub">Opens the app with your text &amp; codes</span>
+              </button>
+            </div>
+          </div>
           <button id="bDl" className="go" type="button" onClick={handleDownload}>
             Download HTML
           </button>
@@ -768,6 +793,9 @@ export default function App() {
                 <code>[keys 17 EDO 0 3 6 10]</code> steps of an equal division of the octave (any whole number); the step
                 numbers show on the keys
                 <br />
+                <code>[keys 17 EDO steps 3 3 4]</code> (or <code>[k 17 edo s 3 3 4]</code> /{' '}
+                <code>[k s 17 edo 3 3 4]</code>) builds an EDO keyboard from step counts between adjacent keys
+                <br />
                 <code>[keys C D Eb F# G3 bb2]</code> note names in equal temperament: <code>C</code> is middle C, a
                 number sets the octave, <code>#</code> is sharp, a lowercase <code>b</code> after a letter is flat.{' '}
                 <code>+</code> after a letter is a half sharp (50 cents up) and a lowercase <code>d</code> or{' '}
@@ -782,7 +810,8 @@ export default function App() {
                 <code>tonic D3</code> or <code>D</code> or <code>220</code> (Hz); default is middle C<br />
                 <code>caption Pythagorean third</code> a title shown above the keyboard (don’t use a semicolon inside it)
                 <br />
-                <code>hide cents</code> on its own line, hides the small cents shown under the keys
+                <code>hide cents</code> on its own line, hides the small cents shown under the keys (or{' '}
+                <code>show cents</code> to show them on a steps keyboard)
                 <br />
                 <code>sound Oud</code> the sound for this keyboard only (Electronic tone, Sine wave, Organ, String
                 ensemble, Bowed string, Piano, Qanun, Oud). Keyboards without it use the sine wave. Readers can change

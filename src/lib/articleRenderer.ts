@@ -92,7 +92,20 @@ Here's an example showing how 53 EDO can be used to approximate both 3-limit and
 
 [keys: 53 EDO: 0, 9, 17, 22, 31, 39, 48, 53
 label: sub: 1/1, ~9/8, ~5/4, ~4/3, ~3/2, ~5/3, ~15/8, 2/1
-caption: 5-limit major scale approximated in 53 EDO steps]
+caption: 5-limit major scale approximated in 53 EDO positions]
+
+## EDO as Steps
+
+Byzantine music divides the octave into 72 *moria* (72 EDO). Here are three variations of the hard chromatic tetrachord, each tuned with slightly different step sizes.
+
+[key: step: 72 EDO: 6, 18, 6
+caption: 1881 Standard]
+
+[key: step: 72 EDO: 5, 20, 5
+caption: Attracted / Elxis]
+
+[key: step: 72 EDO: 7, 16, 7
+caption: Constantinopolitan Style]
 
 # Letter Names
 
@@ -235,6 +248,7 @@ interface PitchDisplay {
 interface KeyStep {
   r?: [number, number];
   c?: string;
+  e?: number;
 }
 
 interface KeyNote {
@@ -249,6 +263,7 @@ interface KeyNote {
   label?: string;
   kl?: string;
   hideCt?: boolean;
+  showCt?: boolean;
 }
 
 type KeyList = KeyNote[] & {
@@ -316,6 +331,7 @@ export function parseKeys(raw: string): KeyList {
   let caption = '';
   let sound = '';
   let hideC = false;
+  let showC = false;
   let labels: string[] | null = null;
   let klabels: string[] | null = null;
   let subMode: 'c' | 'r' | null = null;
@@ -325,6 +341,12 @@ export function parseKeys(raw: string): KeyList {
   secs.forEach((s) => {
     if (/^hide\s+cents?$/i.test(s)) {
       hideC = true;
+      showC = false;
+      return;
+    }
+    if (/^show\s+cents?$/i.test(s)) {
+      showC = true;
+      hideC = false;
       return;
     }
     const m = s.match(/^(keys?|k|tonic|caption|sound|labels?|steps?|s)(?:\s*:\s*|\s+|$)(.*)$/i);
@@ -396,6 +418,13 @@ export function parseKeys(raw: string): KeyList {
     edo = +em[1];
     nstr = em[2];
     if (edo < 1) throw new Error('EDO must be at least 1');
+    if (!steps) {
+      const esm = nstr.match(/^\s*(?:steps?|s)(?:\s*:\s*|\s+|$)(.*)$/i);
+      if (esm) {
+        steps = true;
+        nstr = esm[1];
+      }
+    }
   }
   const toks = (/^\s*\d+(\s*:\s*\d+)+\s*$/.test(nstr) ? nstr.replace(/\s+/g, '') : nstr)
     .split(/[\s,]+/)
@@ -409,17 +438,33 @@ export function parseKeys(raw: string): KeyList {
   let auto = false;
 
   if (edo !== null) {
-    if (steps) throw new Error('step can’t be used with EDO keyboards');
     const nums = toks.map((t) => {
       if (!/^-?\d+$/.test(t)) throw new Error('Can’t read “' + t + '” as a step of ' + edo + ' EDO');
       return +t;
     });
-    nums.forEach((v) =>
-      list.push({ c: (1200 * v) / edo!, r: null, e: v, d: { c: String(v) }, txt: String(v) })
-    );
-    if (nums[0] !== 0) {
+    if (steps) {
       auto = true;
-      list.unshift({ c: 0, r: null, e: 0, d: { c: '0' }, txt: '0' });
+      list.push({ c: 0, r: null, e: 0, d: { c: '0' }, txt: '0' });
+      let curStep = 0;
+      nums.forEach((v) => {
+        curStep += v;
+        list.push({
+          c: (1200 * curStep) / edo!,
+          r: null,
+          e: curStep,
+          d: { c: String(curStep) },
+          txt: String(curStep),
+          step: { e: v },
+        });
+      });
+    } else {
+      nums.forEach((v) =>
+        list.push({ c: (1200 * v) / edo!, r: null, e: v, d: { c: String(v) }, txt: String(v) })
+      );
+      if (nums[0] !== 0) {
+        auto = true;
+        list.unshift({ c: 0, r: null, e: 0, d: { c: '0' }, txt: '0' });
+      }
     }
   } else if (toks.every((t) => pitchOf(t))) {
     if (steps) throw new Error('steps can’t be used with note names');
@@ -528,6 +573,7 @@ export function parseKeys(raw: string): KeyList {
     if (n.f === undefined) n.f = hz * Math.pow(2, n.c / 1200);
   });
   if (hideC) list.forEach((n) => { n.hideCt = true; });
+  if (showC) list.forEach((n) => { if (subMode !== 'c') n.showCt = true; });
   list.caption = caption;
   list.edo = edo;
   list.sound = sound;
@@ -567,6 +613,12 @@ function gridHTML(ns: KeyList): string {
       h += row(
         'Step ratio',
         ns.map((n, i) => (i ? fmtR(red(n.r![0] * ns[i - 1].r![1], n.r![1] * ns[i - 1].r![0])) : '—'))
+      );
+    }
+    if (ns.some((n) => n.step?.e !== undefined)) {
+      h += row(
+        'Step (' + ns.edo + '-EDO)',
+        ns.map((n, i) => (i ? (n.step?.e !== undefined ? n.step.e : n.e! - ns[i - 1].e!) : '—'))
       );
     }
     h += row('Step cents', ns.map((n, i) => (i ? fmtC(n.c - ns[i - 1].c) : '—')));
@@ -640,6 +692,8 @@ function stepHTML(s: KeyStep): string {
       '</span><span>' +
       b +
       '</span></span>';
+  } else if (s.e !== undefined) {
+    v = String(s.e);
   } else {
     v = esc(s.c) + ' ¢';
   }
@@ -691,7 +745,7 @@ function kbHTML(ns: KeyList): string {
         '</span>' +
         (stp && ns[i + 1] && ns[i + 1].step ? stepHTML(ns[i + 1].step!) : '') +
         (n.label ? '<span class="lab">' + labHTML(n.label) + '</span>' : '') +
-        ((n.d.c === undefined || n.e !== undefined) && !stp && !n.hideCt
+        ((n.d.c === undefined || n.e !== undefined) && (!stp || n.showCt) && !n.hideCt
           ? '<span class="ct">' + fmtC(n.c) + ' ¢</span>'
           : '') +
         '</button>'
