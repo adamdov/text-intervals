@@ -147,7 +147,7 @@ export function FeedbackModal({ open, onClose, onSent, currentSrc }: FeedbackMod
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok) {
-        setError(data.error || 'Could not send feedback. Please try again.');
+        setError(data.error || 'Could not send message. Please try again.');
         const api = (window as unknown as { turnstile?: TurnstileApi }).turnstile;
         if (api && widgetIdRef.current) {
           api.reset(widgetIdRef.current);
@@ -162,9 +162,9 @@ export function FeedbackModal({ open, onClose, onSent, currentSrc }: FeedbackMod
       setWebsite('');
       setTurnstileToken('');
       onClose();
-      onSent('Feedback sent — thank you!');
+      onSent('Message sent — thank you!');
     } catch {
-      setError('Network error while sending feedback. Please try again.');
+      setError('Network error while sending message. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -179,7 +179,7 @@ export function FeedbackModal({ open, onClose, onSent, currentSrc }: FeedbackMod
       }}
     >
       <div className="dbox fb-box" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
-        <h2 id="fbTitle">Send feedback</h2>
+        <h2 id="fbTitle">Contact</h2>
         <form onSubmit={handleSubmit}>
           <div className="hp-field" aria-hidden="true">
             <label htmlFor="fbWebsite">Website</label>
@@ -220,7 +220,7 @@ export function FeedbackModal({ open, onClose, onSent, currentSrc }: FeedbackMod
             rows={5}
             maxLength={5000}
             required
-            placeholder="Share a suggestion, bug report, or question…"
+            placeholder="Share feedback, a question, or a link to your work…"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             disabled={submitting}

@@ -96,16 +96,17 @@ caption: 5-limit major scale approximated in 53 EDO positions]
 
 ## EDO as Steps
 
-Byzantine music divides the octave into 72 *moria* (72 EDO). Here are three variations of the hard chromatic tetrachord, each tuned with slightly different step sizes.
+Byzantine music divides the octave into 72 *moria* (72 EDO). Here are two variations of the hard chromatic tetrachord, tuned with different step sizes.
 
-[key: step: 72 EDO: 6, 18, 6
-caption: 1881 Standard]
+Note that each example totals 30 moria, which is a perfect fourth in this system.
 
-[key: step: 72 EDO: 5, 20, 5
-caption: Attracted / Elxis]
+[key: step: 72 EDO: 6, 20, 4
+label: keys: Πα, Βου, Γα, Δι
+caption: Hard chromatic tetrachord, 1881 Standard]
 
 [key: step: 72 EDO: 7, 16, 7
-caption: Constantinopolitan Style]
+label: keys: Πα, Βου, Γα, Δι
+caption: Hard chromatic tetrachord, Constantinopolitan style]
 
 # Letter Names
 
@@ -797,7 +798,7 @@ function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedI
   let w = '';
   let al = '';
   secs.forEach((s) => {
-    const m = s.match(/^(caption|alt|width|align)(?:\s*:\s*|\s+)(.*)$/i);
+    const m = s.match(/^(caption|alt|width|align)(?:\s*:\s*|\s+|$)(.*)$/i);
     if (m) {
       const k = m[1].toLowerCase();
       if (k === 'caption') cap = m[2].trim();

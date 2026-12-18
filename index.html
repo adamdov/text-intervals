@@ -30,6 +30,8 @@ body{margin:0;background:var(--bg);color:var(--ink);min-height:100%;font-family:
 .article a{color:var(--acc);text-decoration:underline;text-underline-offset:.16em}
 .article a:hover{opacity:.82}
 .article .err{color:#b3261e;font-size:.9rem}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .article .err{color:#f28b82}}
+:root[data-theme="dark"] .article .err{color:#f28b82}
 .article blockquote{margin:1.2rem 0;padding:.1rem 0 .1rem 1rem;border-left:3px solid var(--line);color:var(--mute)}
 .article blockquote p{margin:0}
 .article ul,.article ol{font-size:1.15rem;line-height:1.7;margin:0 0 1rem;padding-left:1.5rem}

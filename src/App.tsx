@@ -23,7 +23,6 @@ export default function App() {
   const [msg, setMsg] = useState<string>('');
   const [lbOpen, setLbOpen] = useState<boolean>(false);
   const [lbUrl, setLbUrl] = useState<string>('');
-  const [lbNote, setLbNote] = useState<string>('');
   const [lbKind, setLbKind] = useState<'e' | 'v' | null>(null);
   const [lbHit, setLbHit] = useState<boolean>(false);
   const [lbFade, setLbFade] = useState<boolean>(false);
@@ -46,10 +45,16 @@ export default function App() {
   const [szVal, setSzVal] = useState<number>(100);
   const [fbOpen, setFbOpen] = useState<boolean>(false);
   const [donateOpen, setDonateOpen] = useState<boolean>(false);
+  const [dirOpen, setDirOpen] = useState<boolean>(false);
+  const [dirAlignRight, setDirAlignRight] = useState<boolean>(false);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [shareMenuOpen, setShareMenuOpen] = useState<boolean>(false);
   const [shareMenuAlignLeft, setShareMenuAlignLeft] = useState<boolean>(false);
 
   const donateBtnRef = useRef<HTMLButtonElement>(null);
+  const dirBtnRef = useRef<HTMLButtonElement>(null);
+  const dirPopoverRef = useRef<HTMLDivElement>(null);
+  const guideBtnRef = useRef<HTMLButtonElement>(null);
   const shareBtnRef = useRef<HTMLButtonElement>(null);
   const shareMenuRef = useRef<HTMLDivElement>(null);
   const srcRef = useRef<HTMLTextAreaElement>(null);
@@ -61,6 +66,9 @@ export default function App() {
   const accBtnRef = useRef<HTMLButtonElement>(null);
   const accBoxRef = useRef<HTMLDivElement>(null);
   const accQRef = useRef<HTMLInputElement>(null);
+  const themeBtnRef = useRef<HTMLButtonElement>(null);
+  const themeGlyphRef = useRef<HTMLSpanElement>(null);
+  const themeBaseRef = useRef<HTMLElement>(null);
 
   const imgsRef = useRef<Record<string, string>>({});
   const curNRef = useRef<number | null>(null);
@@ -126,6 +134,7 @@ export default function App() {
       const h = window.location.hash.slice(1);
       if (!h) {
         document.body.classList.remove('view');
+        requestAnimationFrame(() => srcRef.current?.focus());
         return;
       }
       if (h.length > 1 && (h[0] === 'e' || h[0] === 'v')) {
@@ -166,6 +175,18 @@ export default function App() {
           }
           return false;
         });
+        setDirOpen((wasOpen) => {
+          if (wasOpen && document.activeElement?.closest('#dirWrap')) {
+            requestAnimationFrame(() => dirBtnRef.current?.focus());
+          }
+          return false;
+        });
+        setGuideOpen((wasOpen) => {
+          if (wasOpen && document.activeElement?.closest('#guidePanel')) {
+            requestAnimationFrame(() => guideBtnRef.current?.focus());
+          }
+          return false;
+        });
       }
     };
     const onDocClick = (e: MouseEvent) => {
@@ -179,6 +200,9 @@ export default function App() {
       }
       if (!target.closest('#donateWrap')) {
         setDonateOpen(false);
+      }
+      if (!target.closest('#dirWrap')) {
+        setDirOpen(false);
       }
       if (!target.closest('#shareWrap')) {
         setShareMenuOpen(false);
@@ -245,6 +269,77 @@ export default function App() {
     };
   }, [showBar, schedHide]);
 
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const centerThemeGlyph = () => {
+      if (cancelled) return;
+      const btn = themeBtnRef.current;
+      const span = themeGlyphRef.current;
+      const base = themeBaseRef.current;
+      if (!btn || !span || !base) return;
+
+      const cs = getComputedStyle(span);
+      const fontSize = parseFloat(cs.fontSize);
+      if (!fontSize) return;
+
+      const scale = Math.max(4, Math.ceil(window.devicePixelRatio || 1) * 2);
+      const box = Math.ceil(fontSize * 3);
+      const canvas = document.createElement('canvas');
+      canvas.width = box * scale;
+      canvas.height = box * scale;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.scale(scale, scale);
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${fontSize}px ${cs.fontFamily}`;
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+      const drawX = box * 0.25;
+      const drawY = box * 0.7;
+      ctx.fillStyle = '#000';
+      ctx.fillText('\u25D0', drawX, drawY);
+
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let minX = canvas.width;
+      let maxX = -1;
+      let minY = canvas.height;
+      let maxY = -1;
+      for (let y = 0; y < canvas.height; y++) {
+        const row = y * canvas.width * 4;
+        for (let x = 0; x < canvas.width; x++) {
+          if (data[row + x * 4 + 3] >= 24) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < minX || maxY < minY) return;
+
+      const inkOffsetX = (minX + maxX + 1) / (2 * scale) - drawX;
+      const inkOffsetY = (minY + maxY + 1) / (2 * scale) - drawY;
+
+      span.style.transform = '';
+      const btnRect = btn.getBoundingClientRect();
+      const spanRect = span.getBoundingClientRect();
+      const baseRect = base.getBoundingClientRect();
+      if (!btnRect.width || !btnRect.height) return;
+
+      const dx = btnRect.left + btnRect.width / 2 - (spanRect.left + inkOffsetX);
+      const dy = btnRect.top + btnRect.height / 2 - (baseRect.bottom + inkOffsetY);
+      span.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+    };
+
+    centerThemeGlyph();
+    document.fonts?.ready?.then(centerThemeGlyph);
+    window.addEventListener('resize', centerThemeGlyph);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', centerThemeGlyph);
+    };
+  }, []);
+
   const clearLbTimers = useCallback(() => {
     if (lbFadeTimerRef.current) {
       clearTimeout(lbFadeTimerRef.current);
@@ -279,6 +374,22 @@ export default function App() {
     [clearLbTimers, fadeBar]
   );
 
+  const toggleDir = () => {
+    if (dirOpen) {
+      setDirOpen(false);
+      return;
+    }
+    setDirOpen(true);
+    requestAnimationFrame(() => {
+      const btn = dirBtnRef.current;
+      const pop = dirPopoverRef.current;
+      if (btn && pop) {
+        const r = btn.getBoundingClientRect();
+        setDirAlignRight(r.left + pop.offsetWidth > window.innerWidth - 8);
+      }
+    });
+  };
+
   const toggleShareMenu = () => {
     if (shareMenuOpen) {
       setShareMenuOpen(false);
@@ -305,11 +416,6 @@ export default function App() {
       clearLbTimers();
       const packed = await pack(src);
       setLbUrl(getShareBaseUrl() + '#' + kind + packed);
-      setLbNote(
-        Object.keys(imgsRef.current).some((k) => src.includes(k))
-          ? 'Note: Images added from your computer are not included in the link.'
-          : ''
-      );
       setLbKind(kind);
       setLbHit(false);
       setLbFade(false);
@@ -663,8 +769,46 @@ export default function App() {
             </div>
           </div>
           <button id="bFeedback" className="soft" type="button" onClick={() => setFbOpen(true)}>
-            Send feedback
+            Contact
           </button>
+          <div id="dirWrap" className="dir-wrap">
+            <button
+              id="bDir"
+              ref={dirBtnRef}
+              className="soft"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={dirOpen}
+              aria-controls="dirPopover"
+              onClick={toggleDir}
+            >
+              Directory
+            </button>
+            <div
+              id="dirPopover"
+              ref={dirPopoverRef}
+              role="dialog"
+              aria-label="Directory"
+              className={dirAlignRight ? 'align-right' : undefined}
+              hidden={!dirOpen}
+            >
+              <p className="dir-title">Coming soon</p>
+              <p>
+                If you’ve used this app to write or publish something, I’d love to include it here.{' '}
+                <button
+                  type="button"
+                  className="dir-contact"
+                  onClick={() => {
+                    setDirOpen(false);
+                    setFbOpen(true);
+                  }}
+                >
+                  Send me a message
+                </button>{' '}
+                with a link to your work.
+              </p>
+            </div>
+          </div>
           <span id="msg">{msg}</span>
           <button
             id="bAcc"
@@ -678,8 +822,29 @@ export default function App() {
             <span aria-hidden="true">{'\uE442'}</span>
             <span aria-hidden="true">{'\uE444'}</span>
           </button>
-          <button id="bTheme" type="button" onClick={handleTheme}>
-            Light / Dark
+          <button
+            id="bTheme"
+            ref={themeBtnRef}
+            type="button"
+            title="Light / Dark"
+            aria-label="Light / Dark"
+            onClick={handleTheme}
+          >
+            <span ref={themeGlyphRef} aria-hidden="true">
+              {'\u25D0'}
+              <i ref={themeBaseRef} aria-hidden="true" />
+            </span>
+          </button>
+          <button
+            id="bGuide"
+            ref={guideBtnRef}
+            type="button"
+            className={guideOpen ? 'on' : undefined}
+            aria-expanded={guideOpen}
+            aria-controls="guidePanel"
+            onClick={() => setGuideOpen((o) => !o)}
+          >
+            Guide
           </button>
           <button id="bEx" type="button" onClick={handleLoadExample}>
             Example
@@ -707,29 +872,38 @@ export default function App() {
             <div
               id="shareMenu"
               ref={shareMenuRef}
-              role="menu"
-              aria-label="Link options"
+              role={src.trim() ? 'menu' : 'status'}
+              aria-label={src.trim() ? 'Link options' : undefined}
               className={shareMenuAlignLeft ? 'align-left' : undefined}
               hidden={!shareMenuOpen}
             >
-              <button
-                type="button"
-                role="menuitem"
-                className={lbOpen && lbKind === 'v' ? 'sel' : undefined}
-                onClick={() => share('v')}
-              >
-                <span className="share-title">Document only</span>
-                <span className="share-sub">Reader view without the editor</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className={lbOpen && lbKind === 'e' ? 'sel' : undefined}
-                onClick={() => share('e')}
-              >
-                <span className="share-title">Editable copy</span>
-                <span className="share-sub">Opens the app with your text &amp; codes</span>
-              </button>
+              {src.trim() ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={lbOpen && lbKind === 'v' ? 'sel' : undefined}
+                    onClick={() => share('v')}
+                  >
+                    Document Only
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={lbOpen && lbKind === 'e' ? 'sel' : undefined}
+                    onClick={() => share('e')}
+                  >
+                    Document in App
+                  </button>
+                  {Object.keys(imgsRef.current).some((k) => src.includes(k)) && (
+                    <div className="share-note">
+                      Note: Images added from your computer are not included in the link.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="share-empty">Nothing to share yet</div>
+              )}
             </div>
           </div>
           <button id="bDl" className="go" type="button" onClick={handleDownload}>
@@ -766,98 +940,11 @@ export default function App() {
             >
               ✕
             </button>
-            <span id="lbT">{lbNote}</span>
           </div>
         </div>
 
         <div className="panes">
           <div className="ed">
-            <details>
-              <summary>Guide</summary>
-              <p>
-                Put <code>[keys …]</code> (or <code>[key …]</code>, or just <code>[k …]</code>) anywhere in your text.
-                Settings like <code>caption</code> may come first, as long as the brackets also contain a{' '}
-                <code>keys</code> line. Separate settings with <code>;</code> or a new line (colons are optional except
-                inside otonal and utonal sequences).
-              </p>
-              <p>
-                <code>[keys 9/8 81/64 4/3]</code> ratios from the tonic (commas optional)
-                <br />
-                <code>[keys 0, 204, 408]</code> cents from the tonic
-                <br />
-                <code>[keys 64:72:81]</code> otonal sequence
-                <br />
-                <code>[keys 1/6:1/5:1/4]</code> utonal sequence: fractions separated by colons (the numerator can be more
-                than 1)
-                <br />
-                <code>[keys 17 EDO 0 3 6 10]</code> steps of an equal division of the octave (any whole number); the step
-                numbers show on the keys
-                <br />
-                <code>[keys 17 EDO steps 3 3 4]</code> (or <code>[k 17 edo s 3 3 4]</code> /{' '}
-                <code>[k s 17 edo 3 3 4]</code>) builds an EDO keyboard from step counts between adjacent keys
-                <br />
-                <code>[keys C D Eb F# G3 bb2]</code> note names in equal temperament: <code>C</code> is middle C, a
-                number sets the octave, <code>#</code> is sharp, a lowercase <code>b</code> after a letter is flat.{' '}
-                <code>+</code> after a letter is a half sharp (50 cents up) and a lowercase <code>d</code> or{' '}
-                <code>-b-</code> after a letter is a half flat (50 cents down, rendered as a backwards flat or a flat
-                with a line through the stem), so <code>E+</code>, <code>Ed</code>, and <code>E-b-</code>; a lone{' '}
-                <code>d</code> is the note D. Octave numbers set the pitch but are not shown on the keys. Upper or
-                lower case both work.
-                <br />
-                <code>[keys step 9/8, 9/8]</code> each value is measured from the previous note (ratios or cents).
-                Shorthand: <code>[k s 9/8, 9/8]</code>
-                <br />
-                <code>tonic D3</code> or <code>D</code> or <code>220</code> (Hz); default is middle C<br />
-                <code>caption Pythagorean third</code> a title shown above the keyboard (don’t use a semicolon inside it)
-                <br />
-                <code>hide cents</code> on its own line, hides the small cents shown under the keys (or{' '}
-                <code>show cents</code> to show them on a steps keyboard)
-                <br />
-                <code>sound Oud</code> the sound for this keyboard only (Electronic tone, Sine wave, Organ, String
-                ensemble, Bowed string, Piano, Qanun, Oud). Keyboards without it use the sine wave. Readers can change
-                the sound with the wave button under any keyboard; their choice applies to every keyboard that has no{' '}
-                <code>sound</code> of its own.
-                <br />
-                <code>label key A, B, C</code> replaces what is printed on the keys
-                <br />
-                <code>label sub D, E, F</code> puts a label under the keys (below any steps)
-                <br />
-                <code>label sub cents</code> or <code>label sub ratio</code> fills the labels under the keys with the
-                cents or ratios automatically
-                <br />
-                <code>label step</code> adds the step sizes between the keys as ratios (<code>label step cents</code>{' '}
-                shows them in cents)
-                <br />
-                Always put <code>key</code>, <code>sub</code>, or <code>step</code> after <code>label</code>. Commas
-                are required for custom labels, and you can leave a slot blank (like <code>label sub , , third</code>)
-                to skip keys. <code>labels</code> also works.
-              </p>
-              <p>
-                Start a line with <code>#</code> for a title, <code>##</code> for a heading. Blank lines separate
-                paragraphs.
-              </p>
-              <p>
-                Text formatting: <code>**bold**</code>, <code>*italic*</code>, <code>__underline__</code>,{' '}
-                <code>[link text](https://…)</code>. Start a line with <code>&gt; </code> for a block quote,{' '}
-                <code>- </code> for a bulleted list, or <code>1. </code> for a numbered list (one item per line).
-              </p>
-              <p>
-                Images: <code>[image https://example.com/pic.jpg; caption …; alt description; width 60%]</code> (use a
-                direct link to an image file). Add <code>align left</code> or <code>align right</code> to wrap text
-                around a narrower picture (<code>center</code> centers it, <code>none</code> turns it off). Or click{' '}
-                <b>+ Image</b> to pick a picture from your computer: it is shrunk and stored in the article, so
-                it appears in <b>Download HTML</b> files but not in share links. A plain file name like{' '}
-                <code>figure1.png</code> also works if that file is uploaded next to this page. Hover over (or tap) a
-                picture in the output panel to resize it with the S / M / L buttons or the slider; this writes{' '}
-                <code>width</code> into the picture’s code.
-              </p>
-              <p>
-                Aligning panels: To bring the left panel into alignment with the right, double-click any open space in
-                the right panel (including the margins, between blocks, or beside keys and buttons). To bring the right
-                panel in line with the left, double-click in the margin around the edge of the left panel, where the
-                cursor turns into an arrow.
-              </p>
-            </details>
             <textarea
               id="src"
               ref={srcRef}
@@ -870,59 +957,164 @@ export default function App() {
                 setSrc(e.target.value);
                 setSzOpen(false);
               }}
-              placeholder="Paste your article here, then add [keys …] codes where you want keyboards."
+              placeholder="Write here…"
             />
           </div>
 
-          <div className="pv" ref={pvRef} onDoubleClick={handlePreviewDoubleClick}>
-            <main className="article" id="out" ref={outRef} />
-            <div
-              id="szbar"
-              hidden={!szOpen}
-              style={{ top: szPos.top + 'px', left: szPos.left + 'px' }}
-              onMouseEnter={() => {
-                if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
-              }}
-              onMouseLeave={schedHide}
-            >
-              <button type="button" data-w="33" onClick={() => setWidth(33)}>
-                S
-              </button>
-              <button type="button" data-w="60" onClick={() => setWidth(60)}>
-                M
-              </button>
-              <button type="button" data-w="100" onClick={() => setWidth(100)}>
-                L
-              </button>
-              <input
-                type="range"
-                id="szr"
-                min={10}
-                max={100}
-                step={1}
-                value={szVal}
-                aria-label="Picture width"
-                onInput={(e) => {
-                  const v = +(e.target as HTMLInputElement).value;
-                  setSzVal(v);
-                  if (curImgRef.current) curImgRef.current.style.width = v + '%';
+          <div className="pv-col">
+            <aside id="guidePanel" role="region" aria-label="Guide" hidden={!guideOpen}>
+              <div className="guide-head">
+                <span className="guide-title">Guide</span>
+                <button
+                  type="button"
+                  className="guide-close"
+                  aria-label="Close guide"
+                  onClick={() => {
+                    setGuideOpen(false);
+                    requestAnimationFrame(() => guideBtnRef.current?.focus());
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="guide-body">
+                <p>
+                  Put <code>[keys: …]</code> (or <code>[key: …]</code>, or just <code>[k …]</code>) anywhere in your
+                  text. Settings like <code>caption:</code> may come first, as long as the brackets also contain a{' '}
+                  <code>keys</code> line. Separate settings with <code>;</code> or a new line (colons are optional
+                  except inside otonal and utonal sequences).
+                </p>
+                <p>
+                  <code>[keys: 9/8 81/64 4/3]</code> ratios from the tonic (commas optional)
+                  <br />
+                  <code>[keys: 0, 204, 408]</code> cents from the tonic
+                  <br />
+                  <code>[keys: 64:72:81]</code> otonal sequence
+                  <br />
+                  <code>[keys: 1/6:1/5:1/4]</code> utonal sequence: fractions separated by colons (the numerator can be
+                  more than 1)
+                  <br />
+                  <code>[keys: 17 EDO: 0 3 6 10]</code> steps of an equal division of the octave (any whole number); the
+                  step numbers show on the keys
+                  <br />
+                  <code>[keys: 17 EDO: steps: 3 3 4]</code> (or <code>[k 17 edo s 3 3 4]</code> /{' '}
+                  <code>[k s 17 edo 3 3 4]</code>) builds an EDO keyboard from step counts between adjacent keys
+                  <br />
+                  <code>[keys: C D Eb F# G3 bb2]</code> note names in equal temperament: <code>C</code> is middle C, a
+                  number sets the octave, <code>#</code> is sharp, a lowercase <code>b</code> after a letter is flat.{' '}
+                  <code>+</code> after a letter is a half sharp (50 cents up) and a lowercase <code>d</code> or{' '}
+                  <code>-b-</code> after a letter is a half flat (50 cents down, rendered as a backwards flat or a flat
+                  with a line through the stem), so <code>E+</code>, <code>Ed</code>, and <code>E-b-</code>; a lone{' '}
+                  <code>d</code> is the note D. Octave numbers set the pitch but are not shown on the keys. Upper or
+                  lower case both work.
+                  <br />
+                  <code>[keys: step: 9/8, 9/8]</code> each value is measured from the previous note (ratios or cents).
+                  Shorthand: <code>[k s 9/8, 9/8]</code>
+                  <br />
+                  <code>tonic: D3</code> or <code>D</code> or <code>220</code> (Hz); default is middle C<br />
+                  <code>caption: Pythagorean third</code> a title shown above the keyboard (don’t use a semicolon inside
+                  it)
+                  <br />
+                  <code>hide cents</code> on its own line, hides the small cents shown under the keys (or{' '}
+                  <code>show cents</code> to show them on a steps keyboard)
+                  <br />
+                  <code>sound: Oud</code> the sound for this keyboard only (Electronic tone, Sine wave, Organ, String
+                  ensemble, Bowed string, Piano, Qanun, Oud). Keyboards without it use the sine wave. Readers can change
+                  the sound with the wave button under any keyboard; their choice applies to every keyboard that has no{' '}
+                  <code>sound</code> of its own.
+                  <br />
+                  <code>label: key: A, B, C</code> replaces what is printed on the keys
+                  <br />
+                  <code>label: sub: D, E, F</code> puts a label under the keys (below any steps)
+                  <br />
+                  <code>label: sub: cents</code> or <code>label: sub: ratio</code> fills the labels under the keys with
+                  the cents or ratios automatically
+                  <br />
+                  <code>label: step</code> adds the step sizes between the keys as ratios (<code>label: step: cents</code>{' '}
+                  shows them in cents)
+                  <br />
+                  Always put <code>key</code>, <code>sub</code>, or <code>step</code> after <code>label:</code>. Commas
+                  are required for custom labels, and you can leave a slot blank (like{' '}
+                  <code>label: sub: , , third</code>) to skip keys. <code>labels</code> also works.
+                </p>
+                <p>
+                  Start a line with <code>#</code> for a title, <code>##</code> for a heading. Blank lines separate
+                  paragraphs.
+                </p>
+                <p>
+                  Text formatting: <code>**bold**</code>, <code>*italic*</code>, <code>__underline__</code>,{' '}
+                  <code>[link text](https://…)</code>. Start a line with <code>&gt; </code> for a block quote,{' '}
+                  <code>- </code> for a bulleted list, or <code>1. </code> for a numbered list (one item per line).
+                </p>
+                <p>
+                  Images:{' '}
+                  <code>[image: https://example.com/pic.jpg; caption: …; alt: description; width: 60%]</code> (use a
+                  direct link to an image file). Add <code>align: left</code> or <code>align: right</code> to wrap text
+                  around a narrower picture (<code>center</code> centers it, <code>none</code> turns it off). Or click{' '}
+                  <b>+ Image</b> to pick a picture from your computer: it is shrunk and stored in the article, so it
+                  appears in <b>Download HTML</b> files but not in share links. A plain file name like{' '}
+                  <code>figure1.png</code> also works if that file is uploaded next to this page. Hover over (or tap) a
+                  picture in the output panel to resize it with the S / M / L buttons or the slider; this writes{' '}
+                  <code>width:</code> into the picture’s code.
+                </p>
+                <p>
+                  Aligning panels: To bring the left panel into alignment with the right, double-click any open space in
+                  the right panel (including the margins, between blocks, or beside keys and buttons). To bring the right
+                  panel in line with the left, double-click in the margin around the edge of the left panel, where the
+                  cursor turns into an arrow.
+                </p>
+              </div>
+            </aside>
+            <div className="pv" ref={pvRef} onDoubleClick={handlePreviewDoubleClick}>
+              <main className="article" id="out" ref={outRef} />
+              <div
+                id="szbar"
+                hidden={!szOpen}
+                style={{ top: szPos.top + 'px', left: szPos.left + 'px' }}
+                onMouseEnter={() => {
+                  if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
                 }}
-                onChange={(e) => setWidth(+(e.target as HTMLInputElement).value)}
-              />
-              <span id="szv">{szVal}%</span>
-              <span className="sep" />
-              <button type="button" data-al="left" onClick={() => setProp('align', 'left')}>
-                Left
-              </button>
-              <button type="button" data-al="center" onClick={() => setProp('align', 'center')}>
-                Center
-              </button>
-              <button type="button" data-al="right" onClick={() => setProp('align', 'right')}>
-                Right
-              </button>
-              <button type="button" data-al="none" onClick={() => setProp('align', 'none')}>
-                None
-              </button>
+                onMouseLeave={schedHide}
+              >
+                <button type="button" data-w="33" onClick={() => setWidth(33)}>
+                  S
+                </button>
+                <button type="button" data-w="60" onClick={() => setWidth(60)}>
+                  M
+                </button>
+                <button type="button" data-w="100" onClick={() => setWidth(100)}>
+                  L
+                </button>
+                <input
+                  type="range"
+                  id="szr"
+                  min={10}
+                  max={100}
+                  step={1}
+                  value={szVal}
+                  aria-label="Picture width"
+                  onInput={(e) => {
+                    const v = +(e.target as HTMLInputElement).value;
+                    setSzVal(v);
+                    if (curImgRef.current) curImgRef.current.style.width = v + '%';
+                  }}
+                  onChange={(e) => setWidth(+(e.target as HTMLInputElement).value)}
+                />
+                <span id="szv">{szVal}%</span>
+                <span className="sep" />
+                <button type="button" data-al="left" onClick={() => setProp('align', 'left')}>
+                  Left
+                </button>
+                <button type="button" data-al="center" onClick={() => setProp('align', 'center')}>
+                  Center
+                </button>
+                <button type="button" data-al="right" onClick={() => setProp('align', 'right')}>
+                  Right
+                </button>
+                <button type="button" data-al="none" onClick={() => setProp('align', 'none')}>
+                  None
+                </button>
+              </div>
             </div>
           </div>
         </div>
