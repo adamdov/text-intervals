@@ -168,6 +168,7 @@ Examples:
 caption Bayati Tetrachord as Otonal Series]
 
 [k s 9/8, 12/11, 88/81
+label keys C, D, E\uE442, F
 caption Zalzal's Rast Tetrachord]
 
 ## Tip
