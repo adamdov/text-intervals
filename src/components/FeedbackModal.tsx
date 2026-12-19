@@ -234,7 +234,7 @@ export function FeedbackModal({ open, onClose, onSent, currentSrc }: FeedbackMod
               onChange={(e) => setIncludeLink(e.target.checked)}
             />
             <span>
-              Include a link to my current input &amp; output{' '}
+              Include a link to my current draft{' '}
               <span className="fb-opt">
                 {hasContent ? '(great for bug reports or sharing your work)' : '(nothing in editor yet)'}
               </span>

@@ -67,6 +67,7 @@ export default function App() {
   const accGlyph1Ref = useRef<HTMLSpanElement>(null);
   const accGlyph2Ref = useRef<HTMLSpanElement>(null);
   const accBaseRef = useRef<HTMLElement>(null);
+  const accBase2Ref = useRef<HTMLElement>(null);
   const accBoxRef = useRef<HTMLDivElement>(null);
   const accQRef = useRef<HTMLInputElement>(null);
   const themeBtnRef = useRef<HTMLButtonElement>(null);
@@ -282,7 +283,7 @@ export default function App() {
       fontSize: number
     ): { minX: number; maxX: number; minY: number; maxY: number; drawX: number; drawY: number; scale: number } | null => {
       const scale = Math.max(4, Math.ceil(window.devicePixelRatio || 1) * 2);
-      const box = Math.ceil(fontSize * 3);
+      const box = Math.ceil(fontSize * 4);
       const canvas = document.createElement('canvas');
       canvas.width = box * scale;
       canvas.height = box * scale;
@@ -294,7 +295,7 @@ export default function App() {
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
       const drawX = box * 0.25;
-      const drawY = box * 0.7;
+      const drawY = box * 0.6;
       ctx.fillStyle = '#000';
       ctx.fillText(glyph, drawX, drawY);
 
@@ -351,33 +352,33 @@ export default function App() {
       const btn = accBtnRef.current;
       const s1 = accGlyph1Ref.current;
       const s2 = accGlyph2Ref.current;
-      const base = accBaseRef.current;
-      if (!btn || !s1 || !s2 || !base) return;
+      const base1 = accBaseRef.current;
+      const base2 = accBase2Ref.current;
+      if (!btn || !s1 || !s2 || !base1 || !base2) return;
 
       s1.style.transform = '';
       s2.style.transform = '';
       if (!mobileAccQuery.matches) return;
 
-      const cs = getComputedStyle(s1);
-      const fontSize = parseFloat(cs.fontSize);
-      if (!fontSize) return;
-
-      const ink1 = measureInk('\uE442', cs, fontSize);
-      const ink2 = measureInk('\uE444', cs, fontSize);
-      if (!ink1 || !ink2) return;
-
-      const minY = Math.min(ink1.minY, ink2.minY);
-      const maxY = Math.max(ink1.maxY, ink2.maxY);
-      const inkOffsetY = (minY + maxY + 1) / (2 * ink1.scale) - ink1.drawY;
-
       const btnRect = btn.getBoundingClientRect();
-      const baseRect = base.getBoundingClientRect();
-      if (!btnRect.width || !btnRect.height || !baseRect.height) return;
+      if (!btnRect.width || !btnRect.height) return;
+      const btnCenterY = btnRect.top + btnRect.height / 2;
 
-      const dy = btnRect.top + btnRect.height / 2 - (baseRect.bottom + inkOffsetY);
-      const tx = `translateY(${dy.toFixed(2)}px)`;
-      s1.style.transform = tx;
-      s2.style.transform = tx;
+      const pairs: Array<[HTMLSpanElement, HTMLElement, string]> = [
+        [s1, base1, '\uE442'],
+        [s2, base2, '\uE444'],
+      ];
+      for (const [span, base, glyph] of pairs) {
+        const cs = getComputedStyle(span);
+        const fontSize = parseFloat(cs.fontSize);
+        if (!fontSize) continue;
+        const ink = measureInk(glyph, cs, fontSize);
+        const baseRect = base.getBoundingClientRect();
+        if (!ink || !baseRect.height) continue;
+        const inkOffsetY = (ink.minY + ink.maxY + 1) / (2 * ink.scale) - ink.drawY;
+        const dy = btnCenterY - (baseRect.bottom + inkOffsetY);
+        span.style.transform = `translateY(${dy.toFixed(2)}px)`;
+      }
     };
 
     const centerIcons = () => {
@@ -883,6 +884,7 @@ export default function App() {
             </span>
             <span ref={accGlyph2Ref} aria-hidden="true">
               {'\uE444'}
+              <i ref={accBase2Ref} aria-hidden="true" />
             </span>
           </button>
           <button
