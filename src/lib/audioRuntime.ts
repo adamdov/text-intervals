@@ -162,6 +162,8 @@ export function runtime(): void {
       });
     });
 
+    let held = false;
+    let released = false;
     const stopAll = function () {
       os.forEach(function (o) {
         try {
@@ -174,34 +176,25 @@ export function runtime(): void {
     const to = setTimeout(stopAll, (c.d + 0.15) * 1000);
     return {
       hold: function () {
+        held = true;
         clearTimeout(to);
         const n = audio.currentTime;
-        const outP = out.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
-        if (typeof outP.cancelAndHoldAtTime === 'function') outP.cancelAndHoldAtTime(n);
-        else out.gain.cancelScheduledValues(n);
+        out.gain.cancelScheduledValues(n);
         out.gain.setValueAtTime(0.1, n);
         hs.forEach(function (h) {
-          const hp = h.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
-          if (typeof hp.cancelAndHoldAtTime === 'function') {
-            hp.cancelAndHoldAtTime(n);
-            h.gain.setValueAtTime(Math.max(h.gain.value, 0.0002), n);
-          } else {
-            const v = Math.max(h.gain.value, 0.0002);
-            h.gain.cancelScheduledValues(n);
-            h.gain.setValueAtTime(v, n);
-          }
+          const v = Math.max(h.gain.value, 0.0002);
+          h.gain.cancelScheduledValues(n);
+          h.gain.setValueAtTime(v, n);
         });
       },
       release: function (d: number) {
+        if (released) return;
+        released = true;
         clearTimeout(to);
         const n = audio.currentTime;
-        const outP = out.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
-        if (typeof outP.cancelAndHoldAtTime === 'function') {
-          outP.cancelAndHoldAtTime(n);
-        } else {
-          out.gain.cancelScheduledValues(n);
-          out.gain.setValueAtTime(out.gain.value, n);
-        }
+        const curOut = held || n <= end - 0.4 ? 0.1 : n >= end ? 0 : 0.1 * ((end - n) / 0.4);
+        out.gain.cancelScheduledValues(n);
+        out.gain.setValueAtTime(curOut, n);
         out.gain.linearRampToValueAtTime(0, n + d);
         setTimeout(stopAll, d * 1000 + 80);
       },
@@ -215,13 +208,12 @@ export function runtime(): void {
     const t = now + 0.02;
     const g = audio.createGain();
     const os: OscillatorNode[] = [];
+    const peak = kind === 'organ' ? 0.12 : 0.2;
+    const atk = kind === 'strings' ? 0.12 : kind === 'bowed' ? 0.09 : 0.03;
     g.connect(audio.destination);
     g.gain.setValueAtTime(0, now);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(
-      kind === 'organ' ? 0.12 : 0.2,
-      t + (kind === 'strings' ? 0.12 : kind === 'bowed' ? 0.09 : 0.03)
-    );
+    g.gain.linearRampToValueAtTime(peak, t + atk);
     if (kind === 'strings' || kind === 'bowed') {
       const bw = kind === 'bowed';
       const lp = audio.createBiquadFilter();
@@ -252,17 +244,16 @@ export function runtime(): void {
         os.push(o);
       });
     }
+    let released = false;
     return {
       release: function (d: number, lin?: boolean) {
+        if (released) return;
+        released = true;
         const n = audio.currentTime;
-        const gp = g.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
-        if (typeof gp.cancelAndHoldAtTime === 'function') {
-          gp.cancelAndHoldAtTime(n);
-        } else {
-          g.gain.cancelScheduledValues(n);
-          g.gain.setValueAtTime(g.gain.value, n);
-        }
-        if (lin || g.gain.value <= 0.0001) {
+        const curGain = n <= t ? 0 : n < t + atk ? peak * ((n - t) / atk) : peak;
+        g.gain.cancelScheduledValues(n);
+        g.gain.setValueAtTime(curGain, n);
+        if (lin || curGain <= 0.0001) {
           g.gain.linearRampToValueAtTime(0, n + d);
         } else {
           g.gain.exponentialRampToValueAtTime(0.0001, n + d);
