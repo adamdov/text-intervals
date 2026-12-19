@@ -364,21 +364,31 @@ export default function App() {
       if (!btnRect.width || !btnRect.height) return;
       const btnCenterY = btnRect.top + btnRect.height / 2;
 
-      const pairs: Array<[HTMLSpanElement, HTMLElement, string]> = [
-        [s1, base1, '\uE442'],
-        [s2, base2, '\uE444'],
-      ];
-      for (const [span, base, glyph] of pairs) {
-        const cs = getComputedStyle(span);
-        const fontSize = parseFloat(cs.fontSize);
-        if (!fontSize) continue;
-        const ink = measureInk(glyph, cs, fontSize);
-        const baseRect = base.getBoundingClientRect();
-        if (!ink || !baseRect.height) continue;
-        const inkOffsetY = (ink.minY + ink.maxY + 1) / (2 * ink.scale) - ink.drawY;
-        const dy = btnCenterY - (baseRect.bottom + inkOffsetY);
-        span.style.transform = `translateY(${dy.toFixed(2)}px)`;
-      }
+      const cs1 = getComputedStyle(s1);
+      const cs2 = getComputedStyle(s2);
+      const fs1 = parseFloat(cs1.fontSize);
+      const fs2 = parseFloat(cs2.fontSize);
+      if (!fs1 || !fs2) return;
+
+      const ink1 = measureInk('\uE442', cs1, fs1);
+      const ink2 = measureInk('\uE444', cs2, fs2);
+      const base1Rect = base1.getBoundingClientRect();
+      const base2Rect = base2.getBoundingClientRect();
+      if (!ink1 || !ink2 || !base1Rect.height || !base2Rect.height) return;
+
+      const minOffset = Math.min(
+        ink1.minY / ink1.scale - ink1.drawY,
+        ink2.minY / ink2.scale - ink2.drawY
+      );
+      const maxOffset = Math.max(
+        (ink1.maxY + 1) / ink1.scale - ink1.drawY,
+        (ink2.maxY + 1) / ink2.scale - ink2.drawY
+      );
+      const unitCenterOffsetY = (minOffset + maxOffset) / 2;
+      const targetBaselineY = btnCenterY - unitCenterOffsetY;
+
+      s1.style.transform = `translateY(${(targetBaselineY - base1Rect.bottom).toFixed(2)}px)`;
+      s2.style.transform = `translateY(${(targetBaselineY - base2Rect.bottom).toFixed(2)}px)`;
     };
 
     const centerIcons = () => {
