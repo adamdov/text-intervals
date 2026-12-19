@@ -61,7 +61,7 @@ hide cents
 tonic: G3
 caption: Neobyzantine Ἦχος Δεύτερος - Echos Deuteros. Just ratios derived by Antonije Tot.]
 
-Here, intervals are added to the same keyboard, below the keys:
+Same keyboard, with ratios indicated below:
 
 [keys: 1/1, 13/12, 26/21, 4/3, 3/2, 13/8, 13/7, 2/1
 label: keys: Νη, Πα, Βου, Γα, Δι, Δι, Κε, Ζω
