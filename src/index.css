@@ -13,6 +13,11 @@
 #bAcc::before, #bTheme::before { content: "\200b"; }
 #bAcc span { font-family: Intervals Accidentals, Lato, sans-serif; font-size: 1.25rem; line-height: 0; position: relative; top: .02em; }
 #bAcc span + span { margin-left: .12rem; }
+#bAcc span i { display: none; }
+@media (max-width: 800px), (pointer: coarse) {
+  #bAcc span { display: inline-block; white-space: nowrap; }
+  #bAcc span i { display: inline-block; width: 1px; height: 1px; margin-right: -1px; vertical-align: baseline; overflow: hidden; opacity: 0; pointer-events: none; }
+}
 #bTheme span { font-size: 1.15rem; line-height: 0; display: inline-block; white-space: nowrap; }
 #bTheme span i { display: inline-block; width: 1px; height: 1px; margin-right: -1px; vertical-align: baseline; overflow: hidden; opacity: 0; pointer-events: none; }
 #bDonate { color: #1f7a4a; border-color: #1f7a4a; }

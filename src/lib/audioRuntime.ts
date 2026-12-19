@@ -129,12 +129,13 @@ export function runtime(): void {
   function pluck(f: number, k: string): VoiceHandle {
     const c = PL[k];
     const audio = ctx!;
-    const t = audio.currentTime + 0.02;
+    const now = audio.currentTime;
+    const t = now + 0.02;
     const end = t + c.d;
     const out = audio.createGain();
     const os: OscillatorNode[] = [];
     const hs: GainNode[] = [];
-    out.gain.setValueAtTime(0.1, t);
+    out.gain.setValueAtTime(0.1, now);
     out.gain.setValueAtTime(0.1, end - 0.4);
     out.gain.linearRampToValueAtTime(0, end);
     out.connect(audio.destination);
@@ -149,6 +150,7 @@ export function runtime(): void {
         const a = p[1] * (c.det && m === 1 ? 0.5 : 1);
         o.frequency.value = fr;
         o.detune.value = dt;
+        h.gain.setValueAtTime(0, now);
         h.gain.setValueAtTime(0, t);
         h.gain.linearRampToValueAtTime(a, t + 0.004);
         h.gain.exponentialRampToValueAtTime(0.0005, t + (2.2 * c.dec) / Math.pow(m, 0.7));
@@ -174,19 +176,32 @@ export function runtime(): void {
       hold: function () {
         clearTimeout(to);
         const n = audio.currentTime;
-        out.gain.cancelScheduledValues(n);
+        const outP = out.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+        if (typeof outP.cancelAndHoldAtTime === 'function') outP.cancelAndHoldAtTime(n);
+        else out.gain.cancelScheduledValues(n);
         out.gain.setValueAtTime(0.1, n);
         hs.forEach(function (h) {
-          const v = Math.max(h.gain.value, 0.0002);
-          h.gain.cancelScheduledValues(n);
-          h.gain.setValueAtTime(v, n);
+          const hp = h.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+          if (typeof hp.cancelAndHoldAtTime === 'function') {
+            hp.cancelAndHoldAtTime(n);
+            h.gain.setValueAtTime(Math.max(h.gain.value, 0.0002), n);
+          } else {
+            const v = Math.max(h.gain.value, 0.0002);
+            h.gain.cancelScheduledValues(n);
+            h.gain.setValueAtTime(v, n);
+          }
         });
       },
       release: function (d: number) {
         clearTimeout(to);
         const n = audio.currentTime;
-        out.gain.cancelScheduledValues(n);
-        out.gain.setValueAtTime(0.1, n);
+        const outP = out.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+        if (typeof outP.cancelAndHoldAtTime === 'function') {
+          outP.cancelAndHoldAtTime(n);
+        } else {
+          out.gain.cancelScheduledValues(n);
+          out.gain.setValueAtTime(out.gain.value, n);
+        }
         out.gain.linearRampToValueAtTime(0, n + d);
         setTimeout(stopAll, d * 1000 + 80);
       },
@@ -196,10 +211,12 @@ export function runtime(): void {
   function voice(f: number, kind: string): VoiceHandle {
     if (PL[kind]) return pluck(f, kind);
     const audio = ctx!;
-    const t = audio.currentTime + 0.02;
+    const now = audio.currentTime;
+    const t = now + 0.02;
     const g = audio.createGain();
     const os: OscillatorNode[] = [];
     g.connect(audio.destination);
+    g.gain.setValueAtTime(0, now);
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(
       kind === 'organ' ? 0.12 : 0.2,
@@ -238,10 +255,18 @@ export function runtime(): void {
     return {
       release: function (d: number, lin?: boolean) {
         const n = audio.currentTime;
-        g.gain.cancelScheduledValues(n);
-        g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), n);
-        if (lin) g.gain.linearRampToValueAtTime(0, n + d);
-        else g.gain.exponentialRampToValueAtTime(0.0001, n + d);
+        const gp = g.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+        if (typeof gp.cancelAndHoldAtTime === 'function') {
+          gp.cancelAndHoldAtTime(n);
+        } else {
+          g.gain.cancelScheduledValues(n);
+          g.gain.setValueAtTime(g.gain.value, n);
+        }
+        if (lin || g.gain.value <= 0.0001) {
+          g.gain.linearRampToValueAtTime(0, n + d);
+        } else {
+          g.gain.exponentialRampToValueAtTime(0.0001, n + d);
+        }
         os.forEach(function (o) {
           try {
             o.stop(n + d + 0.05);
@@ -252,6 +277,76 @@ export function runtime(): void {
       },
     };
   }
+
+  let wasHidden = false;
+  let interrupted = false;
+  let wakeTime = 0;
+  let wakeWall = 0;
+
+  function hasHeld(): boolean {
+    let held = false;
+    document.querySelectorAll('.kb').forEach(function (el) {
+      const fig = el as KbFigure;
+      if (!fig._v) return;
+      Object.keys(fig._v).forEach(function (k) {
+        if (fig._v![+k]?.hold) held = true;
+      });
+    });
+    return held;
+  }
+
+  function clearAllVoices(): void {
+    document.querySelectorAll('.kb').forEach(function (el) {
+      const fig = el as KbFigure;
+      if (fig._v) {
+        Object.keys(fig._v).forEach(function (k) {
+          const rec = fig._v![+k];
+          if (rec?.t) clearTimeout(rec.t);
+        });
+        fig._v = {};
+      }
+      fig.querySelectorAll('.k.on,[data-c].on').forEach(function (k) {
+        k.classList.remove('on');
+      });
+    });
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      wasHidden = true;
+    } else if (document.visibilityState === 'visible' && ctx) {
+      wakeTime = ctx.currentTime;
+      wakeWall = Date.now();
+      const st = ctx.state as string;
+      if (st === 'interrupted' || st === 'closed') {
+        interrupted = true;
+      } else if (st === 'suspended') {
+        try {
+          ctx.resume().catch(function () {
+            // ignore resume errors outside user gesture
+          });
+        } catch {
+          // ignore resume errors outside user gesture
+        }
+      }
+    }
+  });
+
+  window.addEventListener('pagehide', function () {
+    wasHidden = true;
+  });
+
+  window.addEventListener('pageshow', function (e: PageTransitionEvent) {
+    if (e.persisted) wasHidden = true;
+    if (ctx) {
+      wakeTime = ctx.currentTime;
+      wakeWall = Date.now();
+      const st = ctx.state as string;
+      if (st === 'interrupted' || st === 'closed') {
+        interrupted = true;
+      }
+    }
+  });
 
   document.addEventListener('click', function (e: MouseEvent) {
     const target = e.target as HTMLElement | null;
@@ -305,55 +400,122 @@ export function runtime(): void {
       return;
     }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    ctx = ctx || new AC();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx) {
+      const st = ctx.state as string;
+      const clockFrozen =
+        wasHidden &&
+        st === 'running' &&
+        Date.now() - wakeWall > 150 &&
+        ctx.currentTime <= wakeTime + 0.001;
+      const stale =
+        interrupted ||
+        st === 'interrupted' ||
+        st === 'closed' ||
+        (wasHidden && (st !== 'running' || clockFrozen || !hasHeld()));
+      if (stale) {
+        clearAllVoices();
+        try {
+          ctx.close().catch(function () {
+            // ignore close errors
+          });
+        } catch {
+          // ignore close errors
+        }
+        ctx = undefined;
+      }
+    }
+    wasHidden = false;
+    interrupted = false;
+
+    if (!ctx) {
+      ctx = new AC();
+      const created = ctx;
+      created.addEventListener('statechange', function () {
+        if (created === ctx && ((created.state as string) === 'interrupted' || created.state === 'closed')) {
+          interrupted = true;
+        }
+      });
+    }
+
     const i = +(b.dataset.i || 0);
     const kind = fsnd(fig);
-    fig._v = fig._v || {};
-    const cur = fig._v[i];
-    if (e.detail > 1) {
-      if (b._stopT && Date.now() - b._stopT < 600) return;
-      if (cur && !cur.hold) {
-        if (cur.t) clearTimeout(cur.t);
-        if (cur.v.hold) cur.v.hold();
-        cur.hold = true;
+    const detail = e.detail;
+
+    const trigger = function () {
+      fig._v = fig._v || {};
+      const cur = fig._v[i];
+      if (detail > 1) {
+        if (b._stopT && Date.now() - b._stopT < 600) return;
+        if (cur && !cur.hold) {
+          if (cur.t) clearTimeout(cur.t);
+          if (cur.v.hold) cur.v.hold();
+          cur.hold = true;
+          mark(fig, i, true);
+          return;
+        }
+        if (cur) return;
+        const hv = voice(F[i], kind);
+        if (hv.hold) hv.hold();
+        fig._v[i] = { v: hv, hold: true };
         mark(fig, i, true);
         return;
       }
-      if (cur) return;
-      const hv = voice(F[i], kind);
-      if (hv.hold) hv.hold();
-      fig._v[i] = { v: hv, hold: true };
+      if (cur && cur.hold) {
+        cur.v.release(0.3);
+        delete fig._v[i];
+        mark(fig, i, false);
+        b._stopT = Date.now();
+        return;
+      }
+      Object.keys(fig._v).forEach(function (key) {
+        const idx = +key;
+        const prev = fig._v![idx];
+        if (!prev || prev.hold) return;
+        if (prev.t) clearTimeout(prev.t);
+        prev.v.release(idx === i ? 0.05 : PL[kind] ? 0.08 : 0.06, true);
+        delete fig._v![idx];
+        if (idx !== i) mark(fig, idx, false);
+      });
+      const rec: { v: VoiceHandle; hold: boolean; t?: ReturnType<typeof setTimeout> } = {
+        v: voice(F[i], kind),
+        hold: false,
+      };
+      rec.t = setTimeout(
+        function () {
+          if (!PL[kind]) rec.v.release(0.11, true);
+          if (fig._v && fig._v[i] === rec) delete fig._v[i];
+          setTimeout(function () {
+            if (!fig._v || !fig._v[i]) mark(fig, i, false);
+          }, 130);
+        },
+        PL[kind] ? 600 : 640
+      );
+      fig._v[i] = rec;
       mark(fig, i, true);
-      return;
-    }
-    if (cur && cur.hold) {
-      cur.v.release(0.3);
-      delete fig._v[i];
-      mark(fig, i, false);
-      b._stopT = Date.now();
-      return;
-    }
-    if (cur) {
-      if (!PL[kind]) cur.v.release(0.05);
-      if (cur.t) clearTimeout(cur.t);
-    }
-    const rec: { v: VoiceHandle; hold: boolean; t?: ReturnType<typeof setTimeout> } = {
-      v: voice(F[i], kind),
-      hold: false,
     };
-    rec.t = setTimeout(
-      function () {
-        if (!PL[kind]) rec.v.release(0.11, true);
-        if (fig._v && fig._v[i] === rec) delete fig._v[i];
-        setTimeout(function () {
-          if (!fig._v || !fig._v[i]) mark(fig, i, false);
-        }, 130);
-      },
-      PL[kind] ? 600 : 640
-    );
-    fig._v[i] = rec;
-    mark(fig, i, true);
+
+    if (ctx.state !== 'running') {
+      let done = false;
+      const go = function () {
+        if (done) return;
+        done = true;
+        clearTimeout(guard);
+        if (ctx && (ctx.state as string) !== 'running') interrupted = true;
+        trigger();
+      };
+      const guard = setTimeout(go, 120);
+      try {
+        ctx.resume().then(go, function () {
+          interrupted = true;
+          go();
+        });
+      } catch {
+        interrupted = true;
+        go();
+      }
+    } else {
+      trigger();
+    }
   });
 }
 

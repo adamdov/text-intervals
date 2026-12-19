@@ -532,7 +532,7 @@ export function parseKeys(raw: string): KeyList {
     if (!isUnison) {
       auto = true;
       list.unshift(
-        f.r ? { c: 0, r: [1, 1], d: { r: [1, 1] }, txt: '1/1' } : { c: 0, r: [1, 1], d: { c: '0' }, txt: '0' }
+        f.r ? { c: 0, r: [1, 1], d: { r: [1, 1] }, txt: '1/1' } : { c: 0, r: null, d: { c: '0' }, txt: '0' }
       );
     }
   }
@@ -599,30 +599,72 @@ function gridHTML(ns: KeyList): string {
     arr.map((v, i) => '<td data-c="' + i + '">' + v + '</td>').join('');
   const row = (name: string, arr: Array<string | number>) =>
     '<tr><th scope="row">' + name + '</th>' + cells(arr) + '</tr>';
-  let h =
-    '<table><thead><tr><th></th>' +
-    ns.map((n, i) => '<th data-c="' + i + '">' + gl(esc(n.label || n.txt)) + '</th>').join('') +
-    '</tr></thead><tbody>';
-  if (ns.every((n) => n.e !== undefined)) h += row(ns.edo + '-EDO step', ns.map((n) => n.e!));
-  if (ns.every((n) => n.un !== undefined)) h += row('Utonal', ns.map((n) => n.un!));
+
+  const candidates: Array<{
+    name: string;
+    vals: Array<string | number>;
+    match?: (v: string | number, i: number) => boolean;
+  }> = [];
+  if (ns.every((n) => n.e !== undefined)) {
+    candidates.push({ name: ns.edo + '-EDO position', vals: ns.map((n) => n.e!) });
+    if (ns.length > 1) {
+      candidates.push({
+        name: 'Step of ' + ns.edo + '-EDO',
+        vals: ns.map((n, i) => (i ? (n.step?.e !== undefined ? n.step.e : n.e! - ns[i - 1].e!) : '—')),
+      });
+    }
+  }
+  if (ns.every((n) => n.un !== undefined)) {
+    candidates.push({ name: 'Utonal', vals: ns.map((n) => n.un!) });
+  }
+  if (ns.some((n) => n.r)) {
+    candidates.push({ name: 'Ratio from tonic', vals: ns.map((n) => (n.r ? fmtR(n.r) : '—')) });
+    if (ns.length > 1 && ns.every((n) => n.r)) {
+      candidates.push({
+        name: 'Step ratio',
+        vals: ns.map((n, i) => (i ? fmtR(red(n.r![0] * ns[i - 1].r![1], n.r![1] * ns[i - 1].r![0])) : '—')),
+      });
+    }
+  }
   const o = toOtonal(ns);
-  if (o) h += row('Otonal', o);
-  if (ns.some((n) => n.r)) h += row('Ratio from tonic', ns.map((n) => (n.r ? fmtR(n.r) : '—')));
-  h += row('Cents from tonic', ns.map((n) => fmtC(n.c)));
+  if (o) {
+    candidates.push({ name: 'Otonal', vals: o });
+  }
+  candidates.push({
+    name: 'Cents from tonic',
+    vals: ns.map((n) => fmtC(n.c)),
+    match: (v, i) => {
+      const top = (ns[i].kl || ns[i].txt).replace(/\s*¢$/, '').trim();
+      return top === String(v) || (/^-?\d+(?:\.\d+)?$/.test(top) && fmtC(+top) === String(v));
+    },
+  });
   if (ns.length > 1) {
-    if (ns.every((n) => n.r)) {
-      h += row(
-        'Step ratio',
-        ns.map((n, i) => (i ? fmtR(red(n.r![0] * ns[i - 1].r![1], n.r![1] * ns[i - 1].r![0])) : '—'))
-      );
+    candidates.push({
+      name: 'Step cents',
+      vals: ns.map((n, i) => (i ? fmtC(n.c - ns[i - 1].c) : '—')),
+    });
+  }
+
+  let topLabel = '';
+  const bodyRows: typeof candidates = [];
+  for (const r of candidates) {
+    const sameAsTop =
+      !topLabel &&
+      r.vals.every((v, i) => (r.match ? r.match(v, i) : (ns[i].kl || ns[i].txt).trim() === String(v)));
+    if (sameAsTop) {
+      topLabel = r.name;
+    } else {
+      bodyRows.push(r);
     }
-    if (ns.some((n) => n.step?.e !== undefined)) {
-      h += row(
-        'Step (' + ns.edo + '-EDO)',
-        ns.map((n, i) => (i ? (n.step?.e !== undefined ? n.step.e : n.e! - ns[i - 1].e!) : '—'))
-      );
-    }
-    h += row('Step cents', ns.map((n, i) => (i ? fmtC(n.c - ns[i - 1].c) : '—')));
+  }
+
+  let h =
+    '<table><thead><tr>' +
+    (topLabel ? '<th scope="row">' + topLabel + '</th>' : '<th></th>') +
+    ns.map((n, i) => '<th data-c="' + i + '">' + gl(esc(n.kl || n.txt)) + '</th>').join('') +
+    '</tr></thead><tbody>';
+  for (const r of bodyRows) {
+    h += row(r.name, r.vals);
   }
   return h + '</tbody></table>';
 }

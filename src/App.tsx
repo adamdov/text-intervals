@@ -64,6 +64,9 @@ export default function App() {
   const fImgRef = useRef<HTMLInputElement>(null);
   const dlgNoRef = useRef<HTMLButtonElement>(null);
   const accBtnRef = useRef<HTMLButtonElement>(null);
+  const accGlyph1Ref = useRef<HTMLSpanElement>(null);
+  const accGlyph2Ref = useRef<HTMLSpanElement>(null);
+  const accBaseRef = useRef<HTMLElement>(null);
   const accBoxRef = useRef<HTMLDivElement>(null);
   const accQRef = useRef<HTMLInputElement>(null);
   const themeBtnRef = useRef<HTMLButtonElement>(null);
@@ -271,24 +274,20 @@ export default function App() {
 
   useLayoutEffect(() => {
     let cancelled = false;
-    const centerThemeGlyph = () => {
-      if (cancelled) return;
-      const btn = themeBtnRef.current;
-      const span = themeGlyphRef.current;
-      const base = themeBaseRef.current;
-      if (!btn || !span || !base) return;
+    const mobileAccQuery = window.matchMedia('(max-width: 800px), (pointer: coarse)');
 
-      const cs = getComputedStyle(span);
-      const fontSize = parseFloat(cs.fontSize);
-      if (!fontSize) return;
-
+    const measureInk = (
+      glyph: string,
+      cs: CSSStyleDeclaration,
+      fontSize: number
+    ): { minX: number; maxX: number; minY: number; maxY: number; drawX: number; drawY: number; scale: number } | null => {
       const scale = Math.max(4, Math.ceil(window.devicePixelRatio || 1) * 2);
       const box = Math.ceil(fontSize * 3);
       const canvas = document.createElement('canvas');
       canvas.width = box * scale;
       canvas.height = box * scale;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      if (!ctx) return null;
 
       ctx.scale(scale, scale);
       ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${fontSize}px ${cs.fontFamily}`;
@@ -297,7 +296,7 @@ export default function App() {
       const drawX = box * 0.25;
       const drawY = box * 0.7;
       ctx.fillStyle = '#000';
-      ctx.fillText('\u25D0', drawX, drawY);
+      ctx.fillText(glyph, drawX, drawY);
 
       const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
       let minX = canvas.width;
@@ -315,10 +314,26 @@ export default function App() {
           }
         }
       }
-      if (maxX < minX || maxY < minY) return;
+      if (maxX < minX || maxY < minY) return null;
+      return { minX, maxX, minY, maxY, drawX, drawY, scale };
+    };
 
-      const inkOffsetX = (minX + maxX + 1) / (2 * scale) - drawX;
-      const inkOffsetY = (minY + maxY + 1) / (2 * scale) - drawY;
+    const centerThemeGlyph = () => {
+      if (cancelled) return;
+      const btn = themeBtnRef.current;
+      const span = themeGlyphRef.current;
+      const base = themeBaseRef.current;
+      if (!btn || !span || !base) return;
+
+      const cs = getComputedStyle(span);
+      const fontSize = parseFloat(cs.fontSize);
+      if (!fontSize) return;
+
+      const ink = measureInk('\u25D0', cs, fontSize);
+      if (!ink) return;
+
+      const inkOffsetX = (ink.minX + ink.maxX + 1) / (2 * ink.scale) - ink.drawX;
+      const inkOffsetY = (ink.minY + ink.maxY + 1) / (2 * ink.scale) - ink.drawY;
 
       span.style.transform = '';
       const btnRect = btn.getBoundingClientRect();
@@ -331,12 +346,55 @@ export default function App() {
       span.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
     };
 
-    centerThemeGlyph();
-    document.fonts?.ready?.then(centerThemeGlyph);
-    window.addEventListener('resize', centerThemeGlyph);
+    const centerAccGlyphsOnMobile = () => {
+      if (cancelled) return;
+      const btn = accBtnRef.current;
+      const s1 = accGlyph1Ref.current;
+      const s2 = accGlyph2Ref.current;
+      const base = accBaseRef.current;
+      if (!btn || !s1 || !s2 || !base) return;
+
+      s1.style.transform = '';
+      s2.style.transform = '';
+      if (!mobileAccQuery.matches) return;
+
+      const cs = getComputedStyle(s1);
+      const fontSize = parseFloat(cs.fontSize);
+      if (!fontSize) return;
+
+      const ink1 = measureInk('\uE442', cs, fontSize);
+      const ink2 = measureInk('\uE444', cs, fontSize);
+      if (!ink1 || !ink2) return;
+
+      const minY = Math.min(ink1.minY, ink2.minY);
+      const maxY = Math.max(ink1.maxY, ink2.maxY);
+      const inkOffsetY = (minY + maxY + 1) / (2 * ink1.scale) - ink1.drawY;
+
+      const btnRect = btn.getBoundingClientRect();
+      const baseRect = base.getBoundingClientRect();
+      if (!btnRect.width || !btnRect.height || !baseRect.height) return;
+
+      const dy = btnRect.top + btnRect.height / 2 - (baseRect.bottom + inkOffsetY);
+      const tx = `translateY(${dy.toFixed(2)}px)`;
+      s1.style.transform = tx;
+      s2.style.transform = tx;
+    };
+
+    const centerIcons = () => {
+      centerThemeGlyph();
+      centerAccGlyphsOnMobile();
+    };
+
+    centerIcons();
+    document.fonts?.ready?.then(centerIcons);
+    document.fonts?.addEventListener?.('loadingdone', centerIcons);
+    window.addEventListener('resize', centerIcons);
+    mobileAccQuery.addEventListener?.('change', centerIcons);
     return () => {
       cancelled = true;
-      window.removeEventListener('resize', centerThemeGlyph);
+      document.fonts?.removeEventListener?.('loadingdone', centerIcons);
+      window.removeEventListener('resize', centerIcons);
+      mobileAccQuery.removeEventListener?.('change', centerIcons);
     };
   }, []);
 
@@ -805,7 +863,7 @@ export default function App() {
                 >
                   Send me a message
                 </button>{' '}
-                with a link to your work.
+                with a link to your work or website.
               </p>
             </div>
           </div>
@@ -819,8 +877,13 @@ export default function App() {
             aria-label="Accidentals"
             onClick={toggleAccPicker}
           >
-            <span aria-hidden="true">{'\uE442'}</span>
-            <span aria-hidden="true">{'\uE444'}</span>
+            <span ref={accGlyph1Ref} aria-hidden="true">
+              {'\uE442'}
+              <i ref={accBaseRef} aria-hidden="true" />
+            </span>
+            <span ref={accGlyph2Ref} aria-hidden="true">
+              {'\uE444'}
+            </span>
           </button>
           <button
             id="bTheme"
