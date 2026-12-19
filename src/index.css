@@ -47,6 +47,7 @@
 #dirPopover[hidden] { display: none; }
 #dirPopover .dir-title { font-weight: 600; color: var(--ink); margin: 0 0 .3rem; }
 #dirPopover p { margin: 0; color: var(--mute); }
+#dirPopover p:not(.dir-title) + p { margin-top: .5rem; }
 #dirPopover .dir-contact { border: 0; padding: 0; background: none; color: var(--acc); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; display: inline; border-radius: 0; }
 #dirPopover .dir-contact:hover { opacity: .82; }
 #dirPopover .dir-contact:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 2px; }

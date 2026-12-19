@@ -987,7 +987,9 @@ export default function App() {
             >
               <p className="dir-title">Coming soon</p>
               <p>
-                If you’ve used this app to publish or write something - even just personal notes on scales, modes, or tunings you’ve been exploring - I’d love to include it here.{' '}
+                If you’ve used this app to publish or write something - even just personal notes on scales, modes, or tunings you’ve been exploring - I’d love to include it here.
+              </p>
+              <p>
                 <button
                   type="button"
                   className="dir-contact"
