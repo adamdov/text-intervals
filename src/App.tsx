@@ -18,6 +18,24 @@ interface DialogState {
   action: (() => void) | null;
 }
 
+type SaveFilePickerFn = (options?: {
+  suggestedName?: string;
+  types?: Array<{ description?: string; accept: Record<string, string[]> }>;
+}) => Promise<{
+  createWritable: () => Promise<{
+    write: (data: Blob | string) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+}>;
+
+const sanitizeFilename = (raw: string): string =>
+  Array.from(raw, (ch) => (ch.charCodeAt(0) < 32 ? ' ' : ch))
+    .join('')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+|\.+$/g, '');
+
 export default function App() {
   const [src, setSrc] = useState<string>('');
   const [msg, setMsg] = useState<string>('');
@@ -44,6 +62,10 @@ export default function App() {
   const [szPos, setSzPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [szVal, setSzVal] = useState<number>(100);
   const [fbOpen, setFbOpen] = useState<boolean>(false);
+  const [dlOpen, setDlOpen] = useState<boolean>(false);
+  const [dlName, setDlName] = useState<string>('Text and Intervals.html');
+  const [dlEmptyOpen, setDlEmptyOpen] = useState<boolean>(false);
+  const [dlEmptyAlignLeft, setDlEmptyAlignLeft] = useState<boolean>(false);
   const [donateOpen, setDonateOpen] = useState<boolean>(false);
   const [dirOpen, setDirOpen] = useState<boolean>(false);
   const [dirAlignRight, setDirAlignRight] = useState<boolean>(false);
@@ -51,6 +73,11 @@ export default function App() {
   const [shareMenuOpen, setShareMenuOpen] = useState<boolean>(false);
   const [shareMenuAlignLeft, setShareMenuAlignLeft] = useState<boolean>(false);
 
+  const dlHtmlRef = useRef<string>('');
+  const dlInputRef = useRef<HTMLInputElement>(null);
+  const dlBtnRef = useRef<HTMLButtonElement>(null);
+  const dlEmptyRef = useRef<HTMLDivElement>(null);
+  const dlEmptyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const donateBtnRef = useRef<HTMLButtonElement>(null);
   const dirBtnRef = useRef<HTMLButtonElement>(null);
   const dirPopoverRef = useRef<HTMLDivElement>(null);
@@ -111,6 +138,7 @@ export default function App() {
       if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
       if (lbFadeTimerRef.current) clearTimeout(lbFadeTimerRef.current);
       if (lbHideTimerRef.current) clearTimeout(lbHideTimerRef.current);
+      if (dlEmptyTimerRef.current) clearTimeout(dlEmptyTimerRef.current);
     };
   }, []);
 
@@ -167,6 +195,8 @@ export default function App() {
         setLbFade(false);
         setAccOpen(false);
         setFbOpen(false);
+        setDlOpen(false);
+        setDlEmptyOpen(false);
         setDonateOpen((wasOpen) => {
           if (wasOpen && document.activeElement?.closest('#donateWrap')) {
             requestAnimationFrame(() => donateBtnRef.current?.focus());
@@ -210,6 +240,9 @@ export default function App() {
       }
       if (!target.closest('#shareWrap')) {
         setShareMenuOpen(false);
+      }
+      if (!target.closest('#dlWrap')) {
+        setDlEmptyOpen(false);
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -489,6 +522,7 @@ export default function App() {
       setLbHit(false);
       setLbFade(false);
       setLbOpen(true);
+      setGuideOpen(false);
       requestAnimationFrame(() => {
         lbInputRef.current?.select();
       });
@@ -543,6 +577,7 @@ export default function App() {
     imgsRef.current = {};
     immediatePreviewRef.current = true;
     setSrc(SAMPLE);
+    setGuideOpen(false);
   };
 
   const doClear = () => {
@@ -552,6 +587,7 @@ export default function App() {
     setLbOpen(false);
     setLbKind(null);
     setLbHit(false);
+    setGuideOpen(false);
     requestAnimationFrame(() => srcRef.current?.focus());
   };
 
@@ -595,6 +631,7 @@ export default function App() {
       pendingCursorRef.current = [q, q];
       immediatePreviewRef.current = true;
       setSrc(next);
+      setGuideOpen(false);
     } catch {
       say('Couldn’t read that picture');
     }
@@ -633,7 +670,56 @@ export default function App() {
 
   const setWidth = (pct: number) => setProp('width', pct + '%');
 
+  const suggestBaseName = (): string => {
+    const heading = outRef.current?.querySelector('h1')?.textContent ?? '';
+    const cleaned = sanitizeFilename(heading);
+    return cleaned ? cleaned.slice(0, 80).trim() : 'Text and Intervals';
+  };
+
+  const toHtmlFilename = (raw: string): string => {
+    const cleaned = sanitizeFilename(raw) || 'Text and Intervals';
+    return /\.html?$/i.test(cleaned) ? cleaned : `${cleaned}.html`;
+  };
+
+  const triggerBlobDownload = (html: string, filename: string) => {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const showDlEmpty = () => {
+    if (dlEmptyTimerRef.current) clearTimeout(dlEmptyTimerRef.current);
+    setDlEmptyOpen(true);
+    dlEmptyTimerRef.current = setTimeout(() => {
+      dlEmptyTimerRef.current = null;
+      setDlEmptyOpen(false);
+    }, 3000);
+    requestAnimationFrame(() => {
+      const btn = dlBtnRef.current;
+      const pop = dlEmptyRef.current;
+      if (btn && pop) {
+        const r = btn.getBoundingClientRect();
+        setDlEmptyAlignLeft(r.right < pop.offsetWidth + 8);
+      }
+    });
+  };
+
   const handleDownload = async () => {
+    if (!src.trim()) {
+      showDlEmpty();
+      return;
+    }
+    setDlEmptyOpen(false);
+    if (dlEmptyTimerRef.current) {
+      clearTimeout(dlEmptyTimerRef.current);
+      dlEmptyTimerRef.current = null;
+    }
     try {
       if (!outRef.current) {
         say('Download not available here');
@@ -643,26 +729,64 @@ export default function App() {
         updatePreview(latestSrcRef.current);
       }
       const html = exportDoc(outRef.current);
+      const baseName = suggestBaseName();
+      const suggestedName = toHtmlFilename(baseName);
+
       const claude = (window as unknown as { claude?: { use: (cap: string) => Promise<{ save: (arg: { filename: string; data: string }) => Promise<void> } | null> } }).claude;
       const dl = claude ? await claude.use('downloads') : null;
       if (dl) {
-        await dl.save({ filename: 'article.html', data: html });
-      } else {
-        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'article.html';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        await dl.save({ filename: suggestedName, data: html });
+        say('Saved');
+        return;
       }
-      say('Saved');
+
+      const picker = (window as unknown as { showSaveFilePicker?: SaveFilePickerFn }).showSaveFilePicker;
+      if (picker) {
+        try {
+          const handle = await picker({
+            suggestedName,
+            types: [{ description: 'HTML document', accept: { 'text/html': ['.html', '.htm'] } }],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(new Blob([html], { type: 'text/html;charset=utf-8' }));
+          await writable.close();
+          say('Saved');
+          return;
+        } catch (err) {
+          const name = err instanceof Error ? err.name : (err as { name?: string })?.name;
+          if (name === 'AbortError') {
+            say('Cancelled');
+            return;
+          }
+          // Fall through to the confirmation modal if native picker is blocked (e.g., SecurityError in an iframe)
+        }
+      }
+
+      dlHtmlRef.current = html;
+      setDlName(suggestedName);
+      setDlOpen(true);
+      requestAnimationFrame(() => {
+        const inp = dlInputRef.current;
+        if (inp) {
+          inp.focus();
+          inp.setSelectionRange(0, baseName.length);
+        }
+      });
     } catch (e) {
       const err = e as { code?: string };
       say(err && err.code === 'declined' ? 'Cancelled' : 'Download not available here');
     }
+  };
+
+  const confirmDownloadModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const filename = toHtmlFilename(dlName);
+    const html = dlHtmlRef.current;
+    dlHtmlRef.current = '';
+    setDlOpen(false);
+    if (!html) return;
+    triggerBlobDownload(html, filename);
+    say('Saved');
   };
 
   const accCategories = useMemo(
@@ -863,7 +987,7 @@ export default function App() {
             >
               <p className="dir-title">Coming soon</p>
               <p>
-                If you’ve used this app to write or publish something, I’d love to include it here.{' '}
+                If you’ve used this app to publish or write something - even just personal notes on scales, modes, or tunings you’ve been exploring - I’d love to include it here.{' '}
                 <button
                   type="button"
                   className="dir-contact"
@@ -874,7 +998,7 @@ export default function App() {
                 >
                   Send me a message
                 </button>{' '}
-                with a link to your work or website.
+                with a link to your document or website.
               </p>
             </div>
           </div>
@@ -981,9 +1105,20 @@ export default function App() {
               )}
             </div>
           </div>
-          <button id="bDl" className="go" type="button" onClick={handleDownload}>
-            Download HTML
-          </button>
+          <div id="dlWrap" className="dl-wrap">
+            <button id="bDl" ref={dlBtnRef} className="go" type="button" onClick={handleDownload}>
+              Download HTML
+            </button>
+            <div
+              id="dlEmptyPopover"
+              ref={dlEmptyRef}
+              role="status"
+              className={dlEmptyAlignLeft ? 'align-left' : undefined}
+              hidden={!dlEmptyOpen}
+            >
+              <div className="dl-empty">Nothing to download yet</div>
+            </div>
+          </div>
         </div>
 
         <div id="lbw">
@@ -1289,6 +1424,49 @@ export default function App() {
               {dlg.yesLabel}
             </button>
           </div>
+        </div>
+      </div>
+
+      <div
+        id="dlDlg"
+        hidden={!dlOpen}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            dlHtmlRef.current = '';
+            setDlOpen(false);
+          }
+        }}
+      >
+        <div className="dbox fb-box" role="dialog" aria-modal="true" aria-labelledby="dlTitle">
+          <h2 id="dlTitle">Download HTML</h2>
+          <p className="dl-desc">Save this document as a self-contained HTML file.</p>
+          <form onSubmit={confirmDownloadModal}>
+            <label className="fb-label" htmlFor="dlName">
+              File name
+            </label>
+            <input
+              id="dlName"
+              ref={dlInputRef}
+              className="fb-input"
+              type="text"
+              value={dlName}
+              onChange={(e) => setDlName(e.target.value)}
+            />
+            <div className="dbtns">
+              <button
+                type="button"
+                onClick={() => {
+                  dlHtmlRef.current = '';
+                  setDlOpen(false);
+                }}
+              >
+                Cancel
+              </button>
+              <button className="fb-send" type="submit">
+                Download
+              </button>
+            </div>
+          </form>
         </div>
       </div>
 
