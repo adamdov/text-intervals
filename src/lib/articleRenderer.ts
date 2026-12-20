@@ -388,16 +388,16 @@ export function parseKeys(raw: string): KeyList {
           if (sc) {
             subMode = sc[1][0].toLowerCase() === 'c' ? 'c' : 'r';
           } else {
-            labels = val.split(',').map((x) => x.trim());
-            if (!val || !labels.some(Boolean)) {
+            if (!val) {
               throw new Error('Put labels after label sub, like label sub D, E, F');
             }
+            labels = val.split(',').map((x) => x.trim());
           }
         } else {
-          klabels = val.split(',').map((x) => x.trim());
-          if (!val || !klabels.some(Boolean)) {
+          if (!val) {
             throw new Error('Put labels after label key, like label key A, B, C');
           }
+          klabels = val.split(',').map((x) => x.trim());
         }
       } else {
         if (notes !== null || !m[2].trim()) {
@@ -546,7 +546,8 @@ export function parseKeys(raw: string): KeyList {
     if (!arr) return;
     const off = auto && arr.length === list.length - 1 ? 1 : 0;
     arr.forEach((l, i) => {
-      if (l && list[i + off]) list[i + off][key] = l;
+      if (!list[i + off]) return;
+      if (key === 'kl' || l) list[i + off][key] = l;
     });
   });
 
@@ -631,11 +632,13 @@ function gridHTML(ns: KeyList): string {
   if (o) {
     candidates.push({ name: 'Otonal', vals: o });
   }
+  const keyText = (n: KeyNote) => (n.kl !== undefined ? n.kl : n.txt);
+
   candidates.push({
     name: 'Cents from tonic',
     vals: ns.map((n) => fmtC(n.c)),
     match: (v, i) => {
-      const top = (ns[i].kl || ns[i].txt).replace(/\s*¢$/, '').trim();
+      const top = keyText(ns[i]).replace(/\s*¢$/, '').trim();
       return top === String(v) || (/^-?\d+(?:\.\d+)?$/.test(top) && fmtC(+top) === String(v));
     },
   });
@@ -651,7 +654,7 @@ function gridHTML(ns: KeyList): string {
   for (const r of candidates) {
     const sameAsTop =
       !topLabel &&
-      r.vals.every((v, i) => (r.match ? r.match(v, i) : (ns[i].kl || ns[i].txt).trim() === String(v)));
+      r.vals.every((v, i) => (r.match ? r.match(v, i) : keyText(ns[i]).trim() === String(v)));
     if (sameAsTop) {
       topLabel = r.name;
     } else {
@@ -662,7 +665,7 @@ function gridHTML(ns: KeyList): string {
   let h =
     '<table><thead><tr>' +
     (topLabel ? '<th scope="row">' + topLabel + '</th>' : '<th></th>') +
-    ns.map((n, i) => '<th data-c="' + i + '">' + gl(esc(n.kl || n.txt)) + '</th>').join('') +
+    ns.map((n, i) => '<th data-c="' + i + '">' + gl(esc(keyText(n))) + '</th>').join('') +
     '</tr></thead><tbody>';
   for (const r of bodyRows) {
     h += row(r.name, r.vals);

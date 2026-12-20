@@ -1247,7 +1247,8 @@ export default function App() {
                   <br />
                   Always put <code>key</code>, <code>sub</code>, or <code>step</code> after <code>label:</code>. Commas
                   are required for custom labels, and you can leave a slot blank (like{' '}
-                  <code>label: sub: , , third</code>) to skip keys. <code>labels</code> also works.
+                  <code>label: key: , , C</code> or <code>label: sub: , , third</code>) to skip or leave keys blank.{' '}
+                  <code>labels</code> also works.
                 </p>
                 <p>
                   Start a line with <code>#</code> for a title, <code>##</code> for a heading. Blank lines separate
