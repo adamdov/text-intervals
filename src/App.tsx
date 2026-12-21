@@ -141,17 +141,18 @@ export default function App() {
   const positionBarForImg = useCallback((im: HTMLImageElement) => {
     const pv = pvRef.current;
     const out = outRef.current;
-    if (!pv || !out) return;
+    const barEl = szBarRef.current;
+    if (!pv || !out || !barEl || barEl.hidden || !barEl.offsetHeight) return;
     const r = im.getBoundingClientRect();
     const p = pv.getBoundingClientRect();
-    const barEl = szBarRef.current;
-    const barW = barEl?.offsetWidth || 360;
-    const barH = barEl?.offsetHeight || 62;
+    const barW = barEl.offsetWidth;
+    const barH = barEl.offsetHeight;
     const maxLeft = Math.max(8, pv.clientWidth - barW - 8);
-    setSzPos({
-      top: Math.max(4, r.top - p.top + pv.scrollTop - barH - 6),
-      left: Math.max(8, Math.min(r.left - p.left + pv.scrollLeft, maxLeft)),
-    });
+    const nextTop = Math.max(4, Math.round(r.top - p.top + pv.scrollTop - barH - 6));
+    const nextLeft = Math.max(8, Math.round(Math.min(r.left - p.left + pv.scrollLeft, maxLeft)));
+    setSzPos((prev) =>
+      prev.top === nextTop && prev.left === nextLeft ? prev : { top: nextTop, left: nextLeft }
+    );
   }, []);
 
   const syncEditingSpotScale = useCallback((fig: HTMLElement, overridePct?: number) => {
@@ -188,9 +189,7 @@ export default function App() {
           const im = activeFig.querySelector('img') as HTMLImageElement | null;
           if (im) {
             curImgRef.current = im;
-            requestAnimationFrame(() => {
-              if (im.isConnected) positionBarForImg(im);
-            });
+            positionBarForImg(im);
           }
         }
       }
@@ -351,11 +350,6 @@ export default function App() {
       setSzVal(Math.min(100, Math.max(10, pct)));
       setSzOpen(true);
       positionBarForImg(im);
-      requestAnimationFrame(() => {
-        if (curImgRef.current === im && im.isConnected) {
-          positionBarForImg(im);
-        }
-      });
     },
     [positionBarForImg]
   );
@@ -365,7 +359,7 @@ export default function App() {
     if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
     hideBarTimerRef.current = setTimeout(() => {
       if (editingImgNRef.current === null) setSzOpen(false);
-    }, 900);
+    }, 100);
   }, []);
 
   useLayoutEffect(() => {
@@ -390,16 +384,21 @@ export default function App() {
         const im = activeFig.querySelector('img') as HTMLImageElement | null;
         if (im) {
           curImgRef.current = im;
-          requestAnimationFrame(() => {
-            if (im.isConnected) positionBarForImg(im);
-          });
+          if (szOpen) positionBarForImg(im);
         }
       }
     } else if (szOpen && curNRef.current !== null) {
       const curFig = out.querySelector('.im[data-n="' + curNRef.current + '"]') as HTMLElement | null;
       setCurImgKeyed(curFig?.dataset.keyed === '1');
+      const im =
+        (curFig?.querySelector('img') as HTMLImageElement | null) ||
+        (curImgRef.current?.isConnected ? curImgRef.current : null);
+      if (im) {
+        curImgRef.current = im;
+        positionBarForImg(im);
+      }
     }
-  }, [editingImgN, src, szOpen, positionBarForImg, syncEditingSpotScale]);
+  }, [editingImgN, src, szOpen, curImgN, curImgKeyed, szPos.top, szPos.left, positionBarForImg, syncEditingSpotScale]);
 
   useEffect(() => {
     if (editingImgN === null) {
@@ -561,19 +560,28 @@ export default function App() {
       window.addEventListener('pointercancel', onCancel);
     };
 
+    const onImgLoad = (e: Event) => {
+      const im = e.target;
+      if (im instanceof HTMLImageElement && im === curImgRef.current && szBarRef.current && !szBarRef.current.hidden) {
+        positionBarForImg(im);
+      }
+    };
+
     out.addEventListener('mouseover', onMouseOver);
     out.addEventListener('mouseout', onMouseOut);
     out.addEventListener('click', onCaptureClick, true);
     out.addEventListener('click', onClick);
     out.addEventListener('pointerdown', onPointerDown);
+    out.addEventListener('load', onImgLoad, true);
     return () => {
       out.removeEventListener('mouseover', onMouseOver);
       out.removeEventListener('mouseout', onMouseOut);
       out.removeEventListener('click', onCaptureClick, true);
       out.removeEventListener('click', onClick);
       out.removeEventListener('pointerdown', onPointerDown);
+      out.removeEventListener('load', onImgLoad, true);
     };
-  }, [showBar, schedHide]);
+  }, [showBar, schedHide, positionBarForImg]);
 
   useLayoutEffect(() => {
     let cancelled = false;
