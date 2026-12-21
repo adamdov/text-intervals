@@ -1,3 +1,9 @@
+import harmonicSeriesImg from '../assets/harmonic_series_intervals.png?inline';
+
+const BUNDLED_IMGS: Record<string, string> = {
+  'harmonic_series_intervals.png': harmonicSeriesImg,
+};
+
 export const SAMPLE = `# Examples!
 
 ***Text & Intervals*** allows you to seamlessly integrate interactive virtual keyboards into your writing.
@@ -128,6 +134,25 @@ You can enter notes in 12 TET or 24 TET using letter names with octave numbers. 
 
 [keys G3, Ad3, Bb3, C, D, E-b-, F, G
 caption: Huseyni Scale on G in 24 TET]
+
+# Adding Sound to an Image or Diagram
+
+You can make any image playable by placing invisible keys over it.
+
+Click the notes below to hear them. Double-click to sustain (click a sustained note again, or off the image, to stop).
+
+To try it on your own image, add an image, hover over it, and click **Add Keys**. Enter your intervals in the left panel where the cursor appears, and drag the keys into place.
+
+Or hover over the image below and click **Edit Keys** to see how these keys are arranged and drag them around.
+
+[image: harmonic_series_intervals.png; key size 45%
+
+keys: 1:2:3:4:5:6:7:8:9:10:11:12:13:14:15:16
+tonic: C2
+
+pos: 1@7.8% 73.1%, 2@13.3% 64.7%, 3@19% 59.6%, 4@24.5% 45.8%, 5@30.4% 43.8%, 6@35.9% 41.1%, 7@41.9% 38.6%, 8@47.6% 37.2%, 9@53% 36.4%, 10@58.3% 35%, 11@63.6% 33.7%, 12@69% 33.7%, 13@75.7% 31.1%, 14@82% 30%, 15@88.5% 30.2%, 16@94.4% 28.6%]
+
+[Harmonic series intervals](https://commons.wikimedia.org/wiki/File:Harmonic_series_intervals.png) by [Hyacinth](https://commons.wikimedia.org/wiki/User:Hyacinth) (adapted from Leta E. Miller and Fredric Lieberman, 1999) is licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Interactive audio overlay added.
 
 # Formatting, Shortcuts, & Tip
 
@@ -820,6 +845,23 @@ function kbHTML(ns: KeyList): string {
   );
 }
 
+export interface KeySpotPos {
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+}
+
+export interface KeyedImgGroup {
+  groupIdx: number;
+  notes: KeyList | null;
+  err: string;
+  empty: boolean;
+  spots: Array<KeySpotPos | null>;
+}
+
+const DEFAULT_IMG_KEY_SIZE = 100;
+
 interface ParsedImg {
   n: number;
   u: string;
@@ -829,7 +871,44 @@ interface ParsedImg {
   al: string;
   fl: boolean;
   wCss: string;
+  keySize: number;
   dataS: string;
+  groups: KeyedImgGroup[];
+}
+
+function parsePosSection(val: string, len: number): Array<KeySpotPos | null> {
+  const spots: Array<KeySpotPos | null> = new Array(len).fill(null);
+  if (!val || !len) return spots;
+  val
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .forEach((tok) => {
+      const m = tok.match(
+        /^(\d+)@(-?\d+(?:\.\d+)?)%?\s+(-?\d+(?:\.\d+)?)%?(?:\s+(-?\d+(?:\.\d+)?)%?\s+(-?\d+(?:\.\d+)?)%?)?$/
+      );
+      if (!m) return;
+      const idx = +m[1] - 1;
+      if (idx < 0 || idx >= len) return;
+      const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v * 10) / 10));
+      const pos: KeySpotPos = { x: clampPct(+m[2]), y: clampPct(+m[3]) };
+      if (m[4] !== undefined && m[5] !== undefined) {
+        pos.w = Math.max(2, Math.min(100, Math.round(+m[4] * 10) / 10));
+        pos.h = Math.max(2, Math.min(100, Math.round(+m[5] * 10) / 10));
+      }
+      spots[idx] = pos;
+    });
+  return spots;
+}
+
+function soundLabel(id: string): string {
+  const found = SOUND_LIST.find((x) => x[0] === id);
+  return found ? found[1] : id;
+}
+
+function isKeyGroupStart(s: string): RegExpMatchArray | null {
+  if (/^key[\s-]*size(?:\s*:|\s+|$)/i.test(s)) return null;
+  return s.match(/^(keys?|k)(?:\s*:\s*|\s+|$)([\s\S]*)$/i);
 }
 
 function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedImg {
@@ -843,15 +922,45 @@ function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedI
   let alt = '';
   let w = '';
   let al = '';
+  let ksRaw = '';
+  const drafts: Array<{ kbSecs: string[]; posSec: string; emptyBody: boolean }> = [];
+
   secs.forEach((s) => {
-    const m = s.match(/^(caption|alt|width|align)(?:\s*:\s*|\s+|$)(.*)$/i);
-    if (m) {
-      const k = m[1].toLowerCase();
-      if (k === 'caption') cap = m[2].trim();
-      else if (k === 'alt') alt = m[2].trim();
-      else if (k === 'align') al = m[2].trim().toLowerCase();
-      else w = m[2].trim();
-    } else if (!u) {
+    const imgProp = s.match(/^(caption|alt|width|align|key[\s-]*size)(?:\s*:\s*|\s+|$)(.*)$/i);
+    if (imgProp) {
+      const k = imgProp[1].toLowerCase().replace(/[\s-]+/g, '');
+      if (k === 'caption') cap = imgProp[2].trim();
+      else if (k === 'alt') alt = imgProp[2].trim();
+      else if (k === 'align') al = imgProp[2].trim().toLowerCase();
+      else if (k === 'keysize') ksRaw = imgProp[2].trim();
+      else w = imgProp[2].trim();
+      return;
+    }
+    const km = isKeyGroupStart(s);
+    if (km) {
+      let body = km[2].trim();
+      const sm = body.match(/^(?:steps?|s)(?:\s*:\s*|\s+|$)(.*)$/i);
+      if (sm) body = sm[1].trim();
+      drafts.push({ kbSecs: [s], posSec: '', emptyBody: !body });
+      return;
+    }
+    if (drafts.length > 0) {
+      const cur = drafts[drafts.length - 1];
+      const pm = s.match(/^pos(?:\s*:\s*|\s+|$)(.*)$/i);
+      if (pm) {
+        cur.posSec = pm[1].trim();
+        return;
+      }
+      if (
+        /^hide\s+cents?$/i.test(s) ||
+        /^show\s+cents?$/i.test(s) ||
+        /^(tonic|sound|labels?|steps?|s)(?:\s*:\s*|\s+|$)/i.test(s)
+      ) {
+        cur.kbSecs.push(s);
+        return;
+      }
+    }
+    if (!u) {
       u = s;
     } else {
       throw new Error('Don’t understand “' + s + '”');
@@ -864,7 +973,7 @@ function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedI
   if (al === 'none') al = '';
   const fl = al === 'left' || al === 'right';
   if (fl && !w) w = '40%';
-  const emb = imgs[u];
+  const emb = imgs[u] || BUNDLED_IMGS[u];
   if (!emb && u.includes(':') && !/^https?:\/\//i.test(u)) {
     throw new Error('An image address must start with http:// or https://');
   }
@@ -873,6 +982,32 @@ function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedI
     if (!/^\d+(\.\d+)?(%|px)?$/.test(w)) throw new Error('Can’t read width “' + w + '”');
     wCss = /\D$/.test(w) ? w : w + 'px';
   }
+  let keySize = DEFAULT_IMG_KEY_SIZE;
+  if (ksRaw) {
+    const km = ksRaw.match(/^(\d+(?:\.\d+)?)%?$/);
+    if (!km) throw new Error('Can’t read key size “' + ksRaw + '”');
+    keySize = Math.max(20, Math.min(300, Math.round(+km[1])));
+  }
+
+  const groups: KeyedImgGroup[] = drafts.map((d, groupIdx) => {
+    if (d.emptyBody) {
+      return { groupIdx, notes: null, err: '', empty: true, spots: [] };
+    }
+    try {
+      const notes = parseKeys(d.kbSecs.join('\n'));
+      const spots = parsePosSection(d.posSec, notes.length);
+      return { groupIdx, notes, err: '', empty: false, spots };
+    } catch (e) {
+      return {
+        groupIdx,
+        notes: null,
+        err: e instanceof Error ? e.message : String(e),
+        empty: false,
+        spots: [],
+      };
+    }
+  });
+
   return {
     n,
     u,
@@ -882,19 +1017,148 @@ function parseImg(raw: string, n: number, imgs: Record<string, string>): ParsedI
     al,
     fl,
     wCss,
+    keySize,
     dataS: u.length > 80 ? u.slice(0, 80) + '…' : u,
+    groups,
+  };
+}
+
+function buildKeyedParts(p: ParsedImg): {
+  isKeyed: boolean;
+  freqs: number[];
+  spotsHtml: string;
+  traysHtml: string;
+} {
+  if (!p.groups.length) {
+    return { isKeyed: false, freqs: [], spotsHtml: '', traysHtml: '' };
+  }
+  const freqs: number[] = [];
+  let flatIdx = 0;
+  let spotsHtml = '';
+  const trayBlocks: string[] = [];
+  const multi = p.groups.length > 1;
+
+  p.groups.forEach((g) => {
+    const headHtml = multi
+      ? '<div class="im-tray-head">Keyboard ' +
+        (g.groupIdx + 1) +
+        (g.notes?.sound ? ' · ' + esc(soundLabel(g.notes.sound)) : '') +
+        '</div>'
+      : '';
+    if (g.empty) {
+      trayBlocks.push(
+        '<div class="im-tray" data-g="' +
+          g.groupIdx +
+          '">' +
+          headHtml +
+          '<div class="im-kempty">Type intervals after <code>keys:</code> in the editor, then drag keys onto the image.</div></div>'
+      );
+      return;
+    }
+    if (g.err || !g.notes) {
+      trayBlocks.push(
+        '<div class="im-tray" data-g="' +
+          g.groupIdx +
+          '">' +
+          headHtml +
+          '<div class="im-kerr">' +
+          esc(g.err || 'Keyboard not drawn') +
+          '</div></div>'
+      );
+      return;
+    }
+    const sndAttr = g.notes.sound ? ' data-sound="' + esc(g.notes.sound) + '"' : '';
+    let trayKeysHtml = '';
+    let unplacedCount = 0;
+    g.notes.forEach((n, keyIdx) => {
+      const myIdx = flatIdx++;
+      freqs.push(n.f!);
+      const sqInner = n.kl !== undefined ? face(fracOf(n.kl) || { c: n.kl }) : face(n.d);
+      const sqHtml = '<span class="sq">' + sqInner + '</span>';
+      const spot = g.spots[keyIdx];
+      if (spot) {
+        spotsHtml +=
+          '<button type="button" class="im-spot" data-i="' +
+          myIdx +
+          '" data-g="' +
+          g.groupIdx +
+          '" data-k="' +
+          keyIdx +
+          '" data-hz="' +
+          n.f +
+          '"' +
+          sndAttr +
+          ' style="left:' +
+          spot.x +
+          '%;top:' +
+          spot.y +
+          '%">' +
+          sqHtml +
+          '</button>';
+      } else {
+        unplacedCount++;
+        trayKeysHtml +=
+          '<button type="button" class="k" data-i="' +
+          myIdx +
+          '" data-g="' +
+          g.groupIdx +
+          '" data-k="' +
+          keyIdx +
+          '" data-hz="' +
+          n.f +
+          '"' +
+          sndAttr +
+          '>' +
+          sqHtml +
+          '</button>';
+      }
+    });
+    if (unplacedCount) {
+      trayBlocks.push(
+        '<div class="im-tray" data-g="' +
+          g.groupIdx +
+          '">' +
+          headHtml +
+          '<div class="keys">' +
+          trayKeysHtml +
+          '</div></div>'
+      );
+    }
+  });
+
+  return {
+    isKeyed: true,
+    freqs,
+    spotsHtml,
+    traysHtml: trayBlocks.length ? '<div class="im-trays">' + trayBlocks.join('') + '</div>' : '',
   };
 }
 
 function imgHTMLFromParsed(p: ParsedImg): string {
-  const st = p.wCss ? ' style="width:' + p.wCss + '"' : '';
+  const figSt = p.fl && p.wCss ? ' style="width:' + p.wCss + '"' : '';
+  const parts = buildKeyedParts(p);
+  const stageStyleParts: string[] = [];
+  if (!p.fl && p.wCss) stageStyleParts.push('width:' + p.wCss);
+  if (parts.isKeyed && p.keySize !== DEFAULT_IMG_KEY_SIZE) {
+    stageStyleParts.push('--im-ksize:' + p.keySize / 100);
+  }
+  const stageSt = stageStyleParts.length ? ' style="' + stageStyleParts.join(';') + '"' : '';
+  const imgSt = !p.fl && p.wCss ? ' style="width:100%"' : '';
+  const fAttr = parts.freqs.length ? ' data-f="' + esc(JSON.stringify(parts.freqs)) + '"' : '';
+  const keyedAttr = parts.isKeyed ? ' data-keyed="1"' : '';
+  const kSizeAttr = parts.isKeyed && p.keySize !== DEFAULT_IMG_KEY_SIZE ? ' data-ksize="' + p.keySize + '"' : '';
   return (
     '<figure class="im' +
     (p.al ? ' al-' + p.al : '') +
     '" data-n="' +
     p.n +
     '"' +
-    (p.fl ? st : '') +
+    keyedAttr +
+    kSizeAttr +
+    fAttr +
+    figSt +
+    '><div class="im-stage"' +
+    stageSt +
     '><img src="' +
     esc(p.resolvedSrc) +
     '" alt="' +
@@ -902,8 +1166,11 @@ function imgHTMLFromParsed(p: ParsedImg): string {
     '" data-s="' +
     esc(p.dataS) +
     '"' +
-    (p.fl ? '' : st) +
+    imgSt +
     ' onerror="this.replaceWith(Object.assign(document.createElement(\'p\'),{className:\'err\',textContent:\'Could not load image: \'+this.dataset.s}))">' +
+    (parts.isKeyed ? '<div class="im-spots">' + parts.spotsHtml + '</div>' : '') +
+    '</div>' +
+    (parts.isKeyed && parts.traysHtml ? parts.traysHtml : '') +
     (p.cap ? '<figcaption>' + accw(esc(p.cap)) + '</figcaption>' : '') +
     '</figure>'
   );
@@ -911,6 +1178,150 @@ function imgHTMLFromParsed(p: ParsedImg): string {
 
 function imgHTML(raw: string, n: number, imgs: Record<string, string>): string {
   return imgHTMLFromParsed(parseImg(raw, n, imgs));
+}
+
+function transformImageBlock(
+  src: string,
+  targetImgN: number,
+  fn: (body: string) => { body: string; cursorDelta?: number }
+): { nextSrc: string; cursorPos: number | null } {
+  let i = 0;
+  let cursorPos: number | null = null;
+  const nextSrc = src.replace(/\[image\b([\s\S]*?)\]/gi, (all, body: string, offset: number, full: string) => {
+    if (full[offset + all.length] === '(' && /^\([^)\n]+\)/.test(full.slice(offset + all.length))) return all;
+    if (body && !/^[:\s]/.test(body)) return all;
+    if (i++ !== targetImgN) return all;
+    const res = fn(body);
+    if (res.cursorDelta !== undefined) {
+      cursorPos = offset + '[image'.length + res.cursorDelta;
+    }
+    return '[image' + res.body + ']';
+  });
+  return { nextSrc, cursorPos };
+}
+
+export function appendKeyGroupToImageBlock(
+  src: string,
+  targetImgN: number
+): { nextSrc: string; cursorPos: number | null } {
+  return transformImageBlock(src, targetImgN, (body) => {
+    const trimmed = body.replace(/[ \t\n]+$/, '');
+    const nextBody = trimmed + '\n\nkeys: ';
+    return { body: nextBody, cursorDelta: nextBody.length };
+  });
+}
+
+export function updateKeySpotInImageBlock(
+  src: string,
+  targetImgN: number,
+  groupIdx: number,
+  keyIdx: number,
+  spot: KeySpotPos | null
+): string {
+  return transformImageBlock(src, targetImgN, (body) => {
+    const parts = body.split(/(;|\n)/);
+    let gCount = -1;
+    let startSec = -1;
+    let endSec = parts.length;
+    for (let idx = 0; idx < parts.length; idx += 2) {
+      const cleaned = (idx === 0 ? parts[idx].replace(/^\s*:/, '') : parts[idx]).trim();
+      if (!cleaned) continue;
+      if (isKeyGroupStart(cleaned)) {
+        gCount++;
+        if (gCount === groupIdx) {
+          startSec = idx;
+        } else if (gCount === groupIdx + 1) {
+          endSec = idx;
+          break;
+        }
+      }
+    }
+    if (startSec < 0) return { body };
+
+    let posSecIdx = -1;
+    let lastNonEmptySec = startSec;
+    const spotsMap = new Map<number, KeySpotPos>();
+
+    for (let idx = startSec; idx < endSec; idx += 2) {
+      const cleaned = parts[idx].trim();
+      if (!cleaned) continue;
+      lastNonEmptySec = idx;
+      const pm = cleaned.match(/^pos(?:\s*:\s*|\s+|$)(.*)$/i);
+      if (pm) {
+        posSecIdx = idx;
+        pm[1]
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .forEach((tok) => {
+            const tm = tok.match(
+              /^(\d+)@(-?\d+(?:\.\d+)?)%?\s+(-?\d+(?:\.\d+)?)%?(?:\s+(-?\d+(?:\.\d+)?)%?\s+(-?\d+(?:\.\d+)?)%?)?$/
+            );
+            if (!tm) return;
+            const k = +tm[1] - 1;
+            if (k < 0) return;
+            const p: KeySpotPos = { x: +tm[2], y: +tm[3] };
+            if (tm[4] !== undefined && tm[5] !== undefined) {
+              p.w = +tm[4];
+              p.h = +tm[5];
+            }
+            spotsMap.set(k, p);
+          });
+      }
+    }
+
+    const fmtPct = (v: number) => String(Math.round(Math.max(0, Math.min(100, v)) * 10) / 10);
+    if (spot === null) {
+      spotsMap.delete(keyIdx);
+    } else {
+      const existing = spotsMap.get(keyIdx);
+      const nextSpot: KeySpotPos = { x: Math.round(Math.max(0, Math.min(100, spot.x)) * 10) / 10, y: Math.round(Math.max(0, Math.min(100, spot.y)) * 10) / 10 };
+      if (spot.w !== undefined && spot.h !== undefined) {
+        nextSpot.w = spot.w;
+        nextSpot.h = spot.h;
+      } else if (existing?.w !== undefined && existing?.h !== undefined) {
+        nextSpot.w = existing.w;
+        nextSpot.h = existing.h;
+      }
+      spotsMap.set(keyIdx, nextSpot);
+    }
+
+    const serialized = [...spotsMap.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(
+        ([k, p]) =>
+          `${k + 1}@${fmtPct(p.x)}% ${fmtPct(p.y)}%` +
+          (p.w !== undefined && p.h !== undefined ? ` ${fmtPct(p.w)}% ${fmtPct(p.h)}%` : '')
+      )
+      .join(', ');
+
+    if (!serialized) {
+      if (posSecIdx >= 0) {
+        if (
+          posSecIdx >= 3 &&
+          parts[posSecIdx - 1] === '\n' &&
+          parts[posSecIdx - 2].trim() === '' &&
+          parts[posSecIdx - 3] === '\n'
+        ) {
+          parts.splice(posSecIdx - 3, 4);
+        } else if (posSecIdx > 0) {
+          parts.splice(posSecIdx - 1, 2);
+        } else {
+          parts.splice(0, Math.min(2, parts.length));
+        }
+      }
+    } else {
+      const line = 'pos: ' + serialized;
+      if (posSecIdx >= 0) {
+        parts[posSecIdx] = line;
+      } else {
+        parts[lastNonEmptySec] = parts[lastNonEmptySec].replace(/[ \t]+$/, '');
+        parts.splice(lastNonEmptySec + 1, 0, '\n\n', line);
+      }
+    }
+
+    return { body: parts.join('') };
+  }).nextSrc;
 }
 
 function fmtInline(s: string): string {
@@ -1070,15 +1481,53 @@ function createElementFromHTML(html: string): Element {
 }
 
 function patchImgFigure(fig: HTMLElement, p: ParsedImg): void {
-  const cls = 'im' + (p.al ? ' al-' + p.al : '');
+  const editing = fig.classList.contains('im-editing');
+  const cls = 'im' + (p.al ? ' al-' + p.al : '') + (editing ? ' im-editing' : '');
   if (fig.className !== cls) fig.className = cls;
   const nStr = String(p.n);
   if (fig.dataset.n !== nStr) fig.dataset.n = nStr;
   const figW = p.fl && p.wCss ? p.wCss : '';
   if (fig.style.width !== figW) fig.style.width = figW;
 
+  const parts = buildKeyedParts(p);
+  if (parts.isKeyed) fig.dataset.keyed = '1';
+  else delete fig.dataset.keyed;
+
+  if (parts.isKeyed && p.keySize !== DEFAULT_IMG_KEY_SIZE) fig.dataset.ksize = String(p.keySize);
+  else delete fig.dataset.ksize;
+
+  const fJson = parts.freqs.length ? JSON.stringify(parts.freqs) : '';
+  if (fJson) fig.dataset.f = fJson;
+  else delete fig.dataset.f;
+
+  const stage = fig.querySelector('.im-stage') as HTMLElement | null;
   const img = fig.querySelector('img');
-  if (img) {
+  if (stage) {
+    const stageW = !p.fl && p.wCss ? p.wCss : '';
+    if (stage.style.width !== stageW) stage.style.width = stageW;
+    if (parts.isKeyed && p.keySize !== DEFAULT_IMG_KEY_SIZE) {
+      stage.style.setProperty('--im-ksize', String(p.keySize / 100));
+    } else {
+      stage.style.removeProperty('--im-ksize');
+    }
+    if (img) {
+      if (img.alt !== p.altText) img.alt = p.altText;
+      if (img.dataset.s !== p.dataS) img.dataset.s = p.dataS;
+      const imgW = !p.fl && p.wCss ? '100%' : '';
+      if (img.style.width !== imgW) img.style.width = imgW;
+    }
+    let spotsEl = stage.querySelector('.im-spots') as HTMLElement | null;
+    if (parts.isKeyed) {
+      if (!spotsEl) {
+        spotsEl = document.createElement('div');
+        spotsEl.className = 'im-spots';
+        stage.appendChild(spotsEl);
+      }
+      if (spotsEl.innerHTML !== parts.spotsHtml) spotsEl.innerHTML = parts.spotsHtml;
+    } else if (spotsEl) {
+      spotsEl.remove();
+    }
+  } else if (img) {
     if (img.alt !== p.altText) img.alt = p.altText;
     if (img.dataset.s !== p.dataS) img.dataset.s = p.dataS;
     const imgW = !p.fl && p.wCss ? p.wCss : '';
@@ -1086,6 +1535,20 @@ function patchImgFigure(fig: HTMLElement, p: ParsedImg): void {
   }
 
   let fc = fig.querySelector('figcaption');
+  let traysEl = fig.querySelector('.im-trays') as HTMLElement | null;
+  if (parts.isKeyed && parts.traysHtml) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = parts.traysHtml;
+    const newTrays = tpl.content.firstElementChild as HTMLElement;
+    if (!traysEl) {
+      fig.insertBefore(newTrays, fc || null);
+    } else if (traysEl.innerHTML !== newTrays.innerHTML) {
+      traysEl.innerHTML = newTrays.innerHTML;
+    }
+  } else if (traysEl) {
+    traysEl.remove();
+  }
+
   if (p.cap) {
     const capHtml = accw(esc(p.cap));
     if (!fc) {

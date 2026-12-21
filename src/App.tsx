@@ -5,7 +5,13 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ACC_ALL, AccidentalItem } from './data/accidentals';
-import { getBlockRanges, patchArticle, SAMPLE } from './lib/articleRenderer';
+import {
+  appendKeyGroupToImageBlock,
+  getBlockRanges,
+  patchArticle,
+  SAMPLE,
+  updateKeySpotInImageBlock,
+} from './lib/articleRenderer';
 import { initAudioRuntime, resetAudioSound } from './lib/audioRuntime';
 import { isEditorGutterHit, syncEditorToPreview, syncPreviewToEditor } from './lib/scrollSync';
 import { exportDoc, getShareBaseUrl, pack, readImg, unpack } from './lib/share';
@@ -61,6 +67,12 @@ export default function App() {
   const [szOpen, setSzOpen] = useState<boolean>(false);
   const [szPos, setSzPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [szVal, setSzVal] = useState<number>(100);
+  const [keySizeVal, setKeySizeVal] = useState<number>(100);
+  const [keySizeDrag, setKeySizeDrag] = useState<boolean>(false);
+  const [keySizeTapOpen, setKeySizeTapOpen] = useState<boolean>(false);
+  const [curImgN, setCurImgN] = useState<number | null>(null);
+  const [curImgKeyed, setCurImgKeyed] = useState<boolean>(false);
+  const [editingImgN, setEditingImgN] = useState<number | null>(null);
   const [fbOpen, setFbOpen] = useState<boolean>(false);
   const [dlOpen, setDlOpen] = useState<boolean>(false);
   const [dlName, setDlName] = useState<string>('Text and Intervals.html');
@@ -87,6 +99,7 @@ export default function App() {
   const srcRef = useRef<HTMLTextAreaElement>(null);
   const outRef = useRef<HTMLElement>(null);
   const pvRef = useRef<HTMLDivElement>(null);
+  const szBarRef = useRef<HTMLDivElement>(null);
   const lbInputRef = useRef<HTMLInputElement>(null);
   const fImgRef = useRef<HTMLInputElement>(null);
   const dlgNoRef = useRef<HTMLButtonElement>(null);
@@ -104,6 +117,9 @@ export default function App() {
   const imgsRef = useRef<Record<string, string>>({});
   const curNRef = useRef<number | null>(null);
   const curImgRef = useRef<HTMLImageElement | null>(null);
+  const editingImgNRef = useRef<number | null>(null);
+  editingImgNRef.current = editingImgN;
+  const suppressImgClickUntilRef = useRef<number>(0);
   const hideBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lbFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lbHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -122,15 +138,65 @@ export default function App() {
     }, 3000);
   }, []);
 
-  const updatePreview = useCallback((text: string) => {
-    if (previewTimerRef.current) {
-      clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-    if (!outRef.current) return;
-    patchArticle(outRef.current, text, imgsRef.current);
-    resetAudioSound();
+  const positionBarForImg = useCallback((im: HTMLImageElement) => {
+    const pv = pvRef.current;
+    const out = outRef.current;
+    if (!pv || !out) return;
+    const r = im.getBoundingClientRect();
+    const p = pv.getBoundingClientRect();
+    const barEl = szBarRef.current;
+    const barW = barEl?.offsetWidth || 360;
+    const barH = barEl?.offsetHeight || 62;
+    const maxLeft = Math.max(8, pv.clientWidth - barW - 8);
+    setSzPos({
+      top: Math.max(4, r.top - p.top + pv.scrollTop - barH - 6),
+      left: Math.max(8, Math.min(r.left - p.left + pv.scrollLeft, maxLeft)),
+    });
   }, []);
+
+  const syncEditingSpotScale = useCallback((fig: HTMLElement, overridePct?: number) => {
+    const out = outRef.current;
+    const cs = out ? getComputedStyle(out) : null;
+    const artW = out && cs ? out.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) : 600;
+    const basePx = Math.min(44, (artW || 600) * (44 / 600));
+    const pct = overridePct ?? +(fig.dataset.ksize || 100);
+    const px = basePx * (pct / 100);
+    const scale = Math.min(1.45, Math.max(0.25, px / 44));
+    fig.style.setProperty('--im-kscale', scale.toFixed(3));
+  }, []);
+
+  const updatePreview = useCallback(
+    (text: string) => {
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      const out = outRef.current;
+      if (!out) return;
+      patchArticle(out, text, imgsRef.current);
+      resetAudioSound();
+      const editN = editingImgNRef.current;
+      if (editN !== null) {
+        const activeFig = out.querySelector('.im[data-n="' + editN + '"]') as HTMLElement | null;
+        if (!activeFig) {
+          setEditingImgN(null);
+          setSzOpen(false);
+        } else {
+          setCurImgKeyed(activeFig.dataset.keyed === '1');
+          setKeySizeVal(+(activeFig.dataset.ksize || 100));
+          syncEditingSpotScale(activeFig);
+          const im = activeFig.querySelector('img') as HTMLImageElement | null;
+          if (im) {
+            curImgRef.current = im;
+            requestAnimationFrame(() => {
+              if (im.isConnected) positionBarForImg(im);
+            });
+          }
+        }
+      }
+    },
+    [positionBarForImg, syncEditingSpotScale]
+  );
 
   useEffect(() => {
     initAudioRuntime();
@@ -197,6 +263,8 @@ export default function App() {
         setFbOpen(false);
         setDlOpen(false);
         setDlEmptyOpen(false);
+        setEditingImgN(null);
+        setSzOpen(false);
         setDonateOpen((wasOpen) => {
           if (wasOpen && document.activeElement?.closest('#donateWrap')) {
             requestAnimationFrame(() => donateBtnRef.current?.focus());
@@ -226,7 +294,17 @@ export default function App() {
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
-      if (!target.closest('#szbar') && !target.closest('.im img')) {
+      if (editingImgNRef.current !== null) {
+        if (
+          target.closest('.pv') &&
+          !target.closest('.im.im-editing') &&
+          !target.closest('#szbar') &&
+          !target.closest('.smenu')
+        ) {
+          setEditingImgN(null);
+          setSzOpen(false);
+        }
+      } else if (!target.closest('#szbar') && !target.closest('.im-stage')) {
         setSzOpen(false);
       }
       if (!target.closest('#acc') && !target.closest('#bAcc')) {
@@ -253,56 +331,247 @@ export default function App() {
     };
   }, []);
 
-  const showBar = useCallback((img: HTMLImageElement) => {
-    if (document.body.classList.contains('view')) return;
-    if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
-    curImgRef.current = img;
-    const fig = img.closest('.im') as HTMLElement | null;
-    curNRef.current = fig ? +(fig.dataset.n || 0) : 0;
-    const pv = pvRef.current;
-    const out = outRef.current;
-    if (!pv || !out) return;
-    const r = img.getBoundingClientRect();
-    const p = pv.getBoundingClientRect();
-    setSzPos({
-      top: r.top - p.top + pv.scrollTop + 8,
-      left: r.left - p.left + pv.scrollLeft + 8,
-    });
-    const cs = getComputedStyle(out);
-    const colW = out.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const pct = Math.round((r.width / colW) * 100);
-    setSzVal(Math.min(100, Math.max(10, pct)));
-    setSzOpen(true);
-  }, []);
+  const showBar = useCallback(
+    (im: HTMLImageElement) => {
+      if (document.body.classList.contains('view')) return;
+      if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
+      curImgRef.current = im;
+      const fig = im.closest('.im') as HTMLElement | null;
+      const n = fig ? +(fig.dataset.n || 0) : 0;
+      curNRef.current = n;
+      setCurImgN(n);
+      setCurImgKeyed(fig?.dataset.keyed === '1');
+      setKeySizeVal(+(fig?.dataset.ksize || 100));
+      const out = outRef.current;
+      if (!out) return;
+      const r = im.getBoundingClientRect();
+      const cs = getComputedStyle(out);
+      const colW = out.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const pct = Math.round((r.width / colW) * 100);
+      setSzVal(Math.min(100, Math.max(10, pct)));
+      setSzOpen(true);
+      positionBarForImg(im);
+      requestAnimationFrame(() => {
+        if (curImgRef.current === im && im.isConnected) {
+          positionBarForImg(im);
+        }
+      });
+    },
+    [positionBarForImg]
+  );
 
   const schedHide = useCallback(() => {
+    if (editingImgNRef.current !== null) return;
     if (hideBarTimerRef.current) clearTimeout(hideBarTimerRef.current);
     hideBarTimerRef.current = setTimeout(() => {
-      setSzOpen(false);
+      if (editingImgNRef.current === null) setSzOpen(false);
     }, 900);
   }, []);
+
+  useLayoutEffect(() => {
+    const out = outRef.current;
+    if (!out) return;
+    out.querySelectorAll('.im').forEach((el) => {
+      const fig = el as HTMLElement;
+      const active = editingImgN !== null && +(fig.dataset.n || -1) === editingImgN;
+      fig.classList.toggle('im-editing', active);
+    });
+    if (editingImgN !== null) {
+      const activeFig = out.querySelector('.im[data-n="' + editingImgN + '"]') as HTMLElement | null;
+      if (!activeFig) {
+        setEditingImgN(null);
+        setSzOpen(false);
+        return;
+      }
+      syncEditingSpotScale(activeFig);
+      if (curNRef.current === editingImgN) {
+        setCurImgKeyed(activeFig.dataset.keyed === '1');
+        setKeySizeVal(+(activeFig.dataset.ksize || 100));
+        const im = activeFig.querySelector('img') as HTMLImageElement | null;
+        if (im) {
+          curImgRef.current = im;
+          requestAnimationFrame(() => {
+            if (im.isConnected) positionBarForImg(im);
+          });
+        }
+      }
+    } else if (szOpen && curNRef.current !== null) {
+      const curFig = out.querySelector('.im[data-n="' + curNRef.current + '"]') as HTMLElement | null;
+      setCurImgKeyed(curFig?.dataset.keyed === '1');
+    }
+  }, [editingImgN, src, szOpen, positionBarForImg, syncEditingSpotScale]);
+
+  useEffect(() => {
+    if (editingImgN === null) {
+      setKeySizeDrag(false);
+      setKeySizeTapOpen(false);
+      return;
+    }
+    const onResize = () => {
+      const activeFig = outRef.current?.querySelector('.im[data-n="' + editingImgN + '"]') as HTMLElement | null;
+      if (!activeFig) return;
+      syncEditingSpotScale(activeFig);
+      const im = activeFig.querySelector('img') as HTMLImageElement | null;
+      if (im) positionBarForImg(im);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [editingImgN, positionBarForImg, syncEditingSpotScale]);
 
   useEffect(() => {
     const out = outRef.current;
     if (!out) return;
+    const imgFromStage = (el: HTMLElement | null): HTMLImageElement | null => {
+      const stage = el?.closest('.im-stage') as HTMLElement | null;
+      return (stage?.querySelector('img') as HTMLImageElement | null) || null;
+    };
     const onMouseOver = (e: MouseEvent) => {
-      const im = (e.target as HTMLElement | null)?.closest('.im img') as HTMLImageElement | null;
+      if (editingImgNRef.current !== null) return;
+      const im = imgFromStage(e.target as HTMLElement | null);
       if (im) showBar(im);
     };
     const onMouseOut = (e: MouseEvent) => {
-      if ((e.target as HTMLElement | null)?.closest('.im img')) schedHide();
+      if (editingImgNRef.current !== null) return;
+      if ((e.target as HTMLElement | null)?.closest('.im-stage')) schedHide();
     };
     const onClick = (e: MouseEvent) => {
-      const im = (e.target as HTMLElement | null)?.closest('.im img') as HTMLImageElement | null;
-      if (im) showBar(im);
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.im-spot, .im-tray')) return;
+      const im = imgFromStage(target);
+      if (im && (editingImgNRef.current === null || +(im.closest('.im')?.getAttribute('data-n') || -1) === editingImgNRef.current)) {
+        showBar(im);
+      }
     };
+    const onCaptureClick = (e: MouseEvent) => {
+      if (Date.now() < suppressImgClickUntilRef.current) {
+        e.stopPropagation();
+        e.preventDefault();
+        suppressImgClickUntilRef.current = 0;
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const editN = editingImgNRef.current;
+      if (editN === null) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      const fig = target?.closest('.im.im-editing') as HTMLElement | null;
+      if (!fig) return;
+      const btn = target?.closest('.im-spot, .im-tray .k') as HTMLElement | null;
+      if (!btn) return;
+      const gIdx = +(btn.dataset.g ?? -1);
+      const kIdx = +(btn.dataset.k ?? -1);
+      if (gIdx < 0 || kIdx < 0) return;
+      const stage = fig.querySelector('.im-stage') as HTMLElement | null;
+      if (!stage) return;
+
+      const isPlacedSpot = btn.classList.contains('im-spot');
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const pid = e.pointerId;
+      let didDrag = false;
+      let ghost: HTMLDivElement | null = null;
+      const traysEl = fig.querySelector('.im-trays') as HTMLElement | null;
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        if (ghost) {
+          ghost.remove();
+          ghost = null;
+        }
+        btn.classList.remove('drag-src');
+      };
+
+      const isOverRemoveZone = (cx: number, cy: number, stageRect: DOMRect): boolean => {
+        if (!isPlacedSpot) return false;
+        if (traysEl) {
+          const tr = traysEl.getBoundingClientRect();
+          if (cx >= tr.left && cx <= tr.right && cy >= tr.top && cy <= tr.bottom) return true;
+        }
+        const xPct = ((cx - stageRect.left) / stageRect.width) * 100;
+        const yPct = ((cy - stageRect.top) / stageRect.height) * 100;
+        return xPct < -5 || xPct > 105 || yPct < -5 || yPct > 105;
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pid) return;
+        const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        if (!didDrag && dist <= 4) return;
+        if (!didDrag) {
+          didDrag = true;
+          btn.classList.add('drag-src');
+          ghost = document.createElement('div');
+          ghost.className = 'im-drag-ghost';
+          const outEl = outRef.current;
+          const outCs = outEl ? getComputedStyle(outEl) : null;
+          const artW = outEl && outCs ? outEl.clientWidth - parseFloat(outCs.paddingLeft) - parseFloat(outCs.paddingRight) : 600;
+          const basePx = Math.min(44, (artW || 600) * (44 / 600));
+          const kPct = +(fig.dataset.ksize || 100);
+          const gPx = Math.max(16, (basePx * kPct) / 100);
+          ghost.style.setProperty('--im-gpx', gPx.toFixed(1) + 'px');
+          ghost.style.setProperty('--im-gscale', String(Math.min(1.45, Math.max(0.25, gPx / 44))));
+          const sq = btn.querySelector('.sq');
+          if (sq) ghost.appendChild(sq.cloneNode(true));
+          document.body.appendChild(ghost);
+        }
+        if (ghost) {
+          ghost.style.left = ev.clientX + 'px';
+          ghost.style.top = ev.clientY + 'px';
+          const sr = stage.getBoundingClientRect();
+          const remove = isOverRemoveZone(ev.clientX, ev.clientY, sr);
+          ghost.classList.toggle('over-remove', remove);
+        }
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pid) return;
+        cleanup();
+        if (!didDrag) return;
+        suppressImgClickUntilRef.current = Date.now() + 300;
+        const sr = stage.getBoundingClientRect();
+        if (!sr.width || !sr.height) return;
+        const xPct = ((ev.clientX - sr.left) / sr.width) * 100;
+        const yPct = ((ev.clientY - sr.top) / sr.height) * 100;
+        const remove = isOverRemoveZone(ev.clientX, ev.clientY, sr);
+        if (remove) {
+          const next = updateKeySpotInImageBlock(latestSrcRef.current, editN, gIdx, kIdx, null);
+          immediatePreviewRef.current = true;
+          setSrc(next);
+          return;
+        }
+        if (xPct < -5 || xPct > 105 || yPct < -5 || yPct > 105) {
+          return;
+        }
+        const next = updateKeySpotInImageBlock(latestSrcRef.current, editN, gIdx, kIdx, {
+          x: Math.max(0, Math.min(100, xPct)),
+          y: Math.max(0, Math.min(100, yPct)),
+        });
+        immediatePreviewRef.current = true;
+        setSrc(next);
+      };
+
+      const onCancel = (ev: PointerEvent) => {
+        if (ev.pointerId !== pid) return;
+        cleanup();
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+    };
+
     out.addEventListener('mouseover', onMouseOver);
     out.addEventListener('mouseout', onMouseOut);
+    out.addEventListener('click', onCaptureClick, true);
     out.addEventListener('click', onClick);
+    out.addEventListener('pointerdown', onPointerDown);
     return () => {
       out.removeEventListener('mouseover', onMouseOver);
       out.removeEventListener('mouseout', onMouseOut);
+      out.removeEventListener('click', onCaptureClick, true);
       out.removeEventListener('click', onClick);
+      out.removeEventListener('pointerdown', onPointerDown);
     };
   }, [showBar, schedHide]);
 
@@ -523,6 +792,10 @@ export default function App() {
       setLbFade(false);
       setLbOpen(true);
       setGuideOpen(false);
+      if (kind === 'v') {
+        setEditingImgN(null);
+        setSzOpen(false);
+      }
       requestAnimationFrame(() => {
         lbInputRef.current?.select();
       });
@@ -578,6 +851,8 @@ export default function App() {
     immediatePreviewRef.current = true;
     setSrc(SAMPLE);
     setGuideOpen(false);
+    setEditingImgN(null);
+    setSzOpen(false);
   };
 
   const doClear = () => {
@@ -588,6 +863,8 @@ export default function App() {
     setLbKind(null);
     setLbHit(false);
     setGuideOpen(false);
+    setEditingImgN(null);
+    setSzOpen(false);
     requestAnimationFrame(() => srcRef.current?.focus());
   };
 
@@ -647,16 +924,23 @@ export default function App() {
       if (i++ !== targetN) return all;
       let hit = false;
       let updated = body.replace(
-        /(^|[;\n])(\s*)(caption|alt|width|align)(\s*:\s*|\s+)([^;\n]*)/gi,
+        /(^|[;\n])(\s*)(caption|alt|width|align|key[\s-]*size)(\s*:\s*|\s+)([^;\n]*)/gi,
         (_s, a, b, name, sep) => {
-          if (name.toLowerCase() === k) {
+          if (name.toLowerCase().replace(/[\s-]+/g, ' ') === k) {
             hit = true;
             return a + b + name + (sep.includes(':') ? ': ' : ' ') + v;
           }
           return _s;
         }
       );
-      if (!hit) updated = updated.replace(/\s*$/, '') + '; ' + k + ' ' + v;
+      if (!hit) {
+        const km = updated.match(/(\n|;)\s*(?:keys|key(?![\s-]*size\b)|k)(?:\s*:|\s+|$)/i);
+        if (km && km.index !== undefined) {
+          updated = updated.slice(0, km.index) + '; ' + k + ' ' + v + updated.slice(km.index);
+        } else {
+          updated = updated.replace(/\s*$/, '') + '; ' + k + ' ' + v;
+        }
+      }
       return '[image' + updated + ']';
     });
     immediatePreviewRef.current = true;
@@ -669,6 +953,30 @@ export default function App() {
   };
 
   const setWidth = (pct: number) => setProp('width', pct + '%');
+
+  const handleAddKeys = () => {
+    const targetN = curNRef.current;
+    if (targetN === null) return;
+    const { nextSrc, cursorPos } = appendKeyGroupToImageBlock(latestSrcRef.current, targetN);
+    if (cursorPos !== null) pendingCursorRef.current = [cursorPos, cursorPos];
+    immediatePreviewRef.current = true;
+    setSrc(nextSrc);
+    setGuideOpen(false);
+    setEditingImgN(targetN);
+    setSzOpen(true);
+  };
+
+  const handleEditKeys = () => {
+    const targetN = curNRef.current;
+    if (targetN === null) return;
+    setEditingImgN(targetN);
+    setSzOpen(true);
+  };
+
+  const handleDoneKeys = () => {
+    setEditingImgN(null);
+    schedHide();
+  };
 
   const suggestBaseName = (): string => {
     const heading = outRef.current?.querySelector('h1')?.textContent ?? '';
@@ -868,7 +1176,7 @@ export default function App() {
     if (document.body.classList.contains('view')) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest('button, a, input, select, textarea, summary, table, img, .smenu, #szbar, .k')) {
+    if (target.closest('button, a, input, select, textarea, summary, table, img, .smenu, #szbar, .k, .im-stage, .im-trays')) {
       return;
     }
     const ta = srcRef.current;
@@ -1167,7 +1475,7 @@ export default function App() {
               onMouseLeave={handleEditorMouseLeave}
               onChange={(e) => {
                 setSrc(e.target.value);
-                setSzOpen(false);
+                if (editingImgNRef.current === null) setSzOpen(false);
               }}
               placeholder="Write here…"
             />
@@ -1271,6 +1579,17 @@ export default function App() {
                   <code>width:</code> into the picture’s code.
                 </p>
                 <p>
+                  Keyed images: To turn any image into a playable diagram, hover over (or tap) the image and click{' '}
+                  <b>Add Keys</b>. Type intervals after <code>keys:</code> inside the image’s brackets (along with
+                  options like <code>tonic:</code>, <code>sound:</code>, or <code>label: key:</code>), then drag the
+                  keys onto the image. A quick click plays a note; double-clicking sustains it (click the note again,
+                  or click off the image, to stop). Drag a placed key off the image to return it to the tray, or delete
+                  its <code>pos:</code> line to reset placements. In Edit Keys mode, use the <b>Key size</b> slider (where{' '}
+                  <code>100%</code> is normal key size, or write <code>key size: 60%</code>) to scale all hotspots
+                  together, and click <b>Add Keys</b> again to add another keyboard group. Click <b>Done</b>, press Escape, or click elsewhere in the output panel to
+                  hide the keys and leave clickable hotspots.
+                </p>
+                <p>
                   Aligning panels: To bring the left panel into alignment with the right, double-click any open space in
                   the right panel (including the margins, between blocks, or beside keys and buttons). To bring the right
                   panel in line with the left, double-click in the margin around the edge of the left panel, where the
@@ -1282,6 +1601,7 @@ export default function App() {
               <main className="article" id="out" ref={outRef} />
               <div
                 id="szbar"
+                ref={szBarRef}
                 hidden={!szOpen}
                 style={{ top: szPos.top + 'px', left: szPos.left + 'px' }}
                 onMouseEnter={() => {
@@ -1289,44 +1609,133 @@ export default function App() {
                 }}
                 onMouseLeave={schedHide}
               >
-                <button type="button" data-w="33" onClick={() => setWidth(33)}>
-                  S
-                </button>
-                <button type="button" data-w="60" onClick={() => setWidth(60)}>
-                  M
-                </button>
-                <button type="button" data-w="100" onClick={() => setWidth(100)}>
-                  L
-                </button>
-                <input
-                  type="range"
-                  id="szr"
-                  min={10}
-                  max={100}
-                  step={1}
-                  value={szVal}
-                  aria-label="Picture width"
-                  onInput={(e) => {
-                    const v = +(e.target as HTMLInputElement).value;
-                    setSzVal(v);
-                    if (curImgRef.current) curImgRef.current.style.width = v + '%';
-                  }}
-                  onChange={(e) => setWidth(+(e.target as HTMLInputElement).value)}
-                />
-                <span id="szv">{szVal}%</span>
-                <span className="sep" />
-                <button type="button" data-al="left" onClick={() => setProp('align', 'left')}>
-                  Left
-                </button>
-                <button type="button" data-al="center" onClick={() => setProp('align', 'center')}>
-                  Center
-                </button>
-                <button type="button" data-al="right" onClick={() => setProp('align', 'right')}>
-                  Right
-                </button>
-                <button type="button" data-al="none" onClick={() => setProp('align', 'none')}>
-                  None
-                </button>
+                <div className="sz-main">
+                  <div className="sz-row">
+                    <button type="button" data-w="33" onClick={() => setWidth(33)}>
+                      S
+                    </button>
+                    <button type="button" data-w="60" onClick={() => setWidth(60)}>
+                      M
+                    </button>
+                    <button type="button" data-w="100" onClick={() => setWidth(100)}>
+                      L
+                    </button>
+                    <input
+                      type="range"
+                      id="szr"
+                      min={10}
+                      max={100}
+                      step={1}
+                      value={szVal}
+                      aria-label="Picture width"
+                      onInput={(e) => {
+                        const v = +(e.target as HTMLInputElement).value;
+                        setSzVal(v);
+                        const im = curImgRef.current;
+                        if (!im) return;
+                        const fig = im.closest('.im') as HTMLElement | null;
+                        const stage = im.closest('.im-stage') as HTMLElement | null;
+                        if (fig && (fig.classList.contains('al-left') || fig.classList.contains('al-right'))) {
+                          fig.style.width = v + '%';
+                        } else if (stage) {
+                          stage.style.width = v + '%';
+                          im.style.width = '100%';
+                        } else {
+                          im.style.width = v + '%';
+                        }
+                        if (fig && editingImgNRef.current === curNRef.current) {
+                          syncEditingSpotScale(fig);
+                        }
+                      }}
+                      onChange={(e) => setWidth(+(e.target as HTMLInputElement).value)}
+                    />
+                    <span id="szv">{szVal}%</span>
+                  </div>
+                  <div className="sz-row">
+                    <button type="button" data-al="left" onClick={() => setProp('align', 'left')}>
+                      Left
+                    </button>
+                    <button type="button" data-al="center" onClick={() => setProp('align', 'center')}>
+                      Center
+                    </button>
+                    <button type="button" data-al="right" onClick={() => setProp('align', 'right')}>
+                      Right
+                    </button>
+                    <button type="button" data-al="none" onClick={() => setProp('align', 'none')}>
+                      None
+                    </button>
+                  </div>
+                </div>
+                <div className="sz-keys">
+                  <button type="button" onClick={handleAddKeys}>
+                    Add Keys
+                  </button>
+                  {curImgKeyed && editingImgN !== curImgN && (
+                    <button type="button" onClick={handleEditKeys}>
+                      Edit Keys
+                    </button>
+                  )}
+                  {editingImgN !== null && editingImgN === curImgN && (
+                    <button type="button" className="sz-go" onClick={handleDoneKeys}>
+                      Done
+                    </button>
+                  )}
+                </div>
+                {editingImgN !== null && editingImgN === curImgN && (
+                  <div
+                    className={'sz-ksize' + (keySizeDrag ? ' dragging' : '') + (keySizeTapOpen ? ' open' : '')}
+                    onMouseLeave={() => setKeySizeTapOpen(false)}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={keySizeTapOpen}
+                      onClick={() => setKeySizeTapOpen((o) => !o)}
+                    >
+                      Key size
+                    </button>
+                    <div className="sz-ksize-pop">
+                      <div className="sz-ksize-card">
+                        <input
+                          type="range"
+                          id="kszr"
+                          min={25}
+                          max={200}
+                          step={5}
+                          value={keySizeVal}
+                          aria-label="Key size"
+                          onPointerDown={() => {
+                            setKeySizeDrag(true);
+                            const done = () => {
+                              setKeySizeDrag(false);
+                              window.removeEventListener('pointerup', done);
+                              window.removeEventListener('pointercancel', done);
+                            };
+                            window.addEventListener('pointerup', done);
+                            window.addEventListener('pointercancel', done);
+                          }}
+                          onInput={(e) => {
+                            const v = +(e.target as HTMLInputElement).value;
+                            setKeySizeVal(v);
+                            const im = curImgRef.current;
+                            const fig = im?.closest('.im') as HTMLElement | null;
+                            const stage = im?.closest('.im-stage') as HTMLElement | null;
+                            if (stage) {
+                              if (v === 100) stage.style.removeProperty('--im-ksize');
+                              else stage.style.setProperty('--im-ksize', String(v / 100));
+                            }
+                            if (fig) {
+                              if (v === 100) delete fig.dataset.ksize;
+                              else fig.dataset.ksize = String(v);
+                              syncEditingSpotScale(fig, v);
+                            }
+                          }}
+                          onChange={(e) => setProp('key size', +(e.target as HTMLInputElement).value + '%')}
+                        />
+                        <span className="sz-ksize-val">{keySizeVal}%</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

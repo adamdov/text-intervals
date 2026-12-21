@@ -23,7 +23,7 @@ box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:en
 :root[data-theme="dark"]{--bg:#12161d;--ink:#e6e9ef;--mute:#98a2b3;--line:#2f3846;--sq:#1b212b;--key:#4a505a;--acc:#8db6ff;--tint:#25344f;--ontint:#0d1420;--bgsoft:#171c25;color-scheme:dark}
 html{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);min-height:100%;font-family:var(--font,"Helvetica Neue",Helvetica,Arial,sans-serif)}
-.article{max-width:40rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+.article{box-sizing:border-box;width:100%;max-width:40rem;margin:0 auto;padding:2rem 1.25rem 4rem;container-type:inline-size}
 .article h1{font-size:2.1rem;line-height:1.15;font-weight:600;margin:0 0 1.2rem}
 .article h2{font-size:1.45rem;line-height:1.25;font-weight:600;margin:2rem 0 .6rem}
 .article p{font-size:1.15rem;line-height:1.7;margin:0 0 1rem}
@@ -37,8 +37,15 @@ body{margin:0;background:var(--bg);color:var(--ink);min-height:100%;font-family:
 .article ul,.article ol{font-size:1.15rem;line-height:1.7;margin:0 0 1rem;padding-left:1.5rem}
 .article li{margin:.2rem 0}
 .article figure.im{margin:1.6rem 0}
+.article figure.im .im-stage{position:relative;display:inline-block;max-width:100%;vertical-align:top;line-height:0}
+.article figure.im.al-left .im-stage,.article figure.im.al-right .im-stage{display:block;width:100%}
 .article figure.im img{display:block;max-width:100%;height:auto;border-radius:4px}
-.article figure.im figcaption{font-size:.9rem;color:var(--mute);margin-top:.6rem}
+.article figure.im .im-spots{position:absolute;inset:0;pointer-events:none}
+.article figure.im .im-spot{position:absolute;width:calc(min(44px,7.3333cqw) * var(--im-ksize,1));height:calc(min(44px,7.3333cqw) * var(--im-ksize,1));overflow:hidden;transform:translate(-50%,-50%);padding:0;border:0;background:none;cursor:pointer;pointer-events:auto;touch-action:manipulation;user-select:none;display:inline-flex;align-items:center;justify-content:center}
+.article figure.im .im-spot .sq{width:100%;height:100%;min-width:0;min-height:0;border-radius:min(10px,22%);background:transparent;border-color:transparent;color:transparent}
+.article figure.im .im-spot:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:10px}
+.im-trays{display:none}
+.article figure.im figcaption{font-size:.9rem;color:var(--mute);margin-top:.6rem;line-height:1.4}
 .article figure.im.al-left{float:left;margin:.3rem 1.5rem 1rem 0;max-width:60%}
 .article figure.im.al-right{float:right;margin:.3rem 0 1rem 1.5rem;max-width:60%}
 .article figure.im.al-left img,.article figure.im.al-right img{width:100%}

@@ -31,7 +31,10 @@ export function exportDoc(outEl: HTMLElement): string {
   const h = outEl.querySelector('h1');
   const baseCss = document.querySelector('#base')?.textContent || '';
   const bravuraEl = document.querySelector('#bravura');
-  const bravura = /[\uE000-\uF8FF]/.test(outEl.textContent || '') && bravuraEl ? bravuraEl.outerHTML : '';
+  const clone = outEl.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('.im-trays').forEach((el) => el.remove());
+  clone.querySelectorAll('.im-editing').forEach((el) => el.classList.remove('im-editing'));
+  const bravura = /[\uE000-\uF8FF]/.test(clone.textContent || '') && bravuraEl ? bravuraEl.outerHTML : '';
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>' +
     esc(h ? h.textContent : 'Article') +
@@ -41,7 +44,7 @@ export function exportDoc(outEl: HTMLElement): string {
     '</style>' +
     bravura +
     '</head><body><main class="article">' +
-    outEl.innerHTML +
+    clone.innerHTML +
     '</main><script>(' +
     runtime.toString() +
     ')()<' +

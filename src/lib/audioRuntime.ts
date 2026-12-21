@@ -121,7 +121,7 @@ export function runtime(): void {
   }
 
   function mark(fig: KbFigure, i: number, on: boolean): void {
-    fig.querySelectorAll('.k[data-i="' + i + '"],[data-c="' + i + '"]').forEach(function (e) {
+    fig.querySelectorAll('.k[data-i="' + i + '"],.im-spot[data-i="' + i + '"],[data-c="' + i + '"]').forEach(function (e) {
       e.classList.toggle('on', on);
     });
   }
@@ -276,7 +276,7 @@ export function runtime(): void {
 
   function hasHeld(): boolean {
     let held = false;
-    document.querySelectorAll('.kb').forEach(function (el) {
+    document.querySelectorAll('.kb,.im').forEach(function (el) {
       const fig = el as KbFigure;
       if (!fig._v) return;
       Object.keys(fig._v).forEach(function (k) {
@@ -287,7 +287,7 @@ export function runtime(): void {
   }
 
   function clearAllVoices(): void {
-    document.querySelectorAll('.kb').forEach(function (el) {
+    document.querySelectorAll('.kb,.im').forEach(function (el) {
       const fig = el as KbFigure;
       if (fig._v) {
         Object.keys(fig._v).forEach(function (k) {
@@ -296,8 +296,25 @@ export function runtime(): void {
         });
         fig._v = {};
       }
-      fig.querySelectorAll('.k.on,[data-c].on').forEach(function (k) {
+      fig.querySelectorAll('.k.on,.im-spot.on,[data-c].on').forEach(function (k) {
         k.classList.remove('on');
+      });
+    });
+  }
+
+  function releaseAllHeldOnImages(exceptFig: KbFigure | null): void {
+    document.querySelectorAll('.im').forEach(function (el) {
+      const imFig = el as KbFigure;
+      if (exceptFig && imFig === exceptFig) return;
+      if (!imFig._v) return;
+      Object.keys(imFig._v).forEach(function (k) {
+        const idx = +k;
+        const rec = imFig._v![idx];
+        if (!rec || !rec.hold) return;
+        if (rec.t) clearTimeout(rec.t);
+        rec.v.release(0.3);
+        delete imFig._v![idx];
+        mark(imFig, idx, false);
       });
     });
   }
@@ -342,9 +359,16 @@ export function runtime(): void {
   document.addEventListener('click', function (e: MouseEvent) {
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    const it = target.closest('[data-snd]') as HTMLElement | null;
+    const b = target.closest('.k,.im-spot,[data-act]') as KeyButton | null;
+    const fig = b ? (b.closest('.kb,.im') as KbFigure | null) : null;
+    const keepImFig =
+      b && fig && fig.classList.contains('im') && (b.classList.contains('im-spot') || b.classList.contains('k'))
+        ? fig
+        : null;
+    releaseAllHeldOnImages(keepImFig);
+    const it = target.closest('.smenu [data-snd]') as HTMLElement | null;
     if (it) {
-      const f2 = it.closest('.kb') as KbFigure | null;
+      const f2 = it.closest('.kb,.im') as KbFigure | null;
       if (f2) {
         if (f2.dataset.sound) f2._snd = it.dataset.snd;
         else {
@@ -366,10 +390,7 @@ export function runtime(): void {
         (m as HTMLElement).hidden = true;
       });
     }
-    const b = target.closest('.k,[data-act]') as KeyButton | null;
-    if (!b) return;
-    const fig = b.closest('.kb') as KbFigure | null;
-    if (!fig) return;
+    if (!b || !fig) return;
     const F: number[] = JSON.parse(fig.dataset.f || '[]');
     if (b.dataset.act === 'snd') {
       const m = fig.querySelector('.smenu') as HTMLElement;
@@ -429,7 +450,9 @@ export function runtime(): void {
     }
 
     const i = +(b.dataset.i || 0);
-    const kind = fsnd(fig);
+    const freq = b.dataset.hz ? +b.dataset.hz : F[i];
+    if (!freq || !isFinite(freq)) return;
+    const kind = b.dataset.sound || fsnd(fig);
     const detail = e.detail;
 
     const trigger = function () {
@@ -445,7 +468,7 @@ export function runtime(): void {
           return;
         }
         if (cur) return;
-        const hv = voice(F[i], kind);
+        const hv = voice(freq, kind);
         if (hv.hold) hv.hold();
         fig._v[i] = { v: hv, hold: true };
         mark(fig, i, true);
@@ -468,7 +491,7 @@ export function runtime(): void {
         if (idx !== i) mark(fig, idx, false);
       });
       const rec: { v: VoiceHandle; hold: boolean; t?: ReturnType<typeof setTimeout> } = {
-        v: voice(F[i], kind),
+        v: voice(freq, kind),
         hold: false,
       };
       rec.t = setTimeout(
