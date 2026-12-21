@@ -1,7 +1,9 @@
 import harmonicSeriesImg from '../assets/harmonic_series_intervals.png?inline';
+import partchDiamondImg from '../assets/partch_diamond.png?inline';
 
 const BUNDLED_IMGS: Record<string, string> = {
   'harmonic_series_intervals.png': harmonicSeriesImg,
+  'partch_diamond.png': partchDiamondImg,
 };
 
 export const SAMPLE = `# Examples!
@@ -146,13 +148,48 @@ To try it on your own image, add an image, hover over it, and click **Add Keys**
 Or hover over the image below and click **Edit Keys** to see how these keys are arranged and drag them around.
 
 [image: harmonic_series_intervals.png; key size 45%
+caption: [Harmonic series intervals](https://commons.wikimedia.org/wiki/File:Harmonic_series_intervals.png) by [Hyacinth](https://commons.wikimedia.org/wiki/User:Hyacinth) (adapted from Leta E. Miller and Fredric Lieberman, 1999) is licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Interactive audio overlay added.
 
 keys: 1:2:3:4:5:6:7:8:9:10:11:12:13:14:15:16
 tonic: C2
 
 pos: 1@7.8% 73.1%, 2@13.3% 64.7%, 3@19% 59.6%, 4@24.5% 45.8%, 5@30.4% 43.8%, 6@35.9% 41.1%, 7@41.9% 38.6%, 8@47.6% 37.2%, 9@53% 36.4%, 10@58.3% 35%, 11@63.6% 33.7%, 12@69% 33.7%, 13@75.7% 31.1%, 14@82% 30%, 15@88.5% 30.2%, 16@94.4% 28.6%]
 
-[Harmonic series intervals](https://commons.wikimedia.org/wiki/File:Harmonic_series_intervals.png) by [Hyacinth](https://commons.wikimedia.org/wiki/User:Hyacinth) (adapted from Leta E. Miller and Fredric Lieberman, 1999) is licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Interactive audio overlay added.
+You can even add multiple keyboards to a single diagram.
+
+Harry Partch’s 11-Limit Tonality Diamond maps out 29 intervals inside a single octave, anchored by the central tonic (1/1, 3/3, etc.) and organized into intersecting harmonic families:
+
+- Up-right diagonals (/) step through Otonalities (major-leaning harmonic series).
+- Down-right diagonals (\\) step through Utonalities (minor-leaning subharmonic series).
+
+Click any ratio on the diagram to hear it.
+
+[image: partch_diamond.png; key size 85%
+caption: [Partch's 11-limit tonality diamond](https://commons.wikimedia.org/wiki/File:Partchdiamond.png) by kmbembe (public domain). Interactive audio overlay added.
+
+keys: 8/7, 9/7, 10/7, 11/7, 12/7, 7/7
+tonic: C3
+pos: 1@9.1% 47.4%, 2@17.3% 40.3%, 3@25.9% 32.8%, 4@34% 25.6%, 5@42.3% 18.4%, 6@49.6% 11.1%
+
+keys: 4/3, 9/6, 5/3, 11/6, 3/3, 7/6
+tonic: C3
+pos: 1@17.1% 54.6%, 2@24.9% 47%, 3@33.2% 39.5%, 4@42% 32.5%, 5@49.7% 25.1%, 6@57.9% 18.2%
+
+keys: 16/11, 18/11, 20/11, 11/11, 12/11, 14/11
+tonic: C3
+pos: 1@26.9% 61.7%, 2@35.1% 54.1%, 3@42.7% 47.1%, 4@51% 39.9%, 5@59.1% 32.5%, 6@67.4% 25.2%
+
+keys: 8/5, 9/5, 5/5, 11/10, 6/5, 7/5
+tonic: C3
+pos: 1@34.1% 68.9%, 2@42.4% 61.3%, 3@50.3% 54.1%, 4@59.5% 46.9%, 5@66.1% 40%, 6@74.3% 32.5%
+
+keys: 16/9, 9/9, 10/9, 11/9, 12/9, 14/9
+tonic: C3
+pos: 1@42.7% 75.6%, 2@50.3% 68.3%, 3@58.9% 60.9%, 4@66.9% 54.1%, 5@72.8% 47.2%, 6@82.8% 39.2%
+
+keys: 1/1, 9/8, 5/4, 11/8, 3/2, 7/4
+tonic: C3
+pos: 1@49.9% 82.7%, 2@57.9% 75.5%, 3@66.3% 68%, 4@75.1% 61.5%, 5@82.7% 54%, 6@90.3% 46.8%]
 
 # Formatting, Shortcuts, & Tip
 
@@ -488,7 +525,7 @@ export function parseKeys(raw: string): KeyList {
       nums.forEach((v) =>
         list.push({ c: (1200 * v) / edo!, r: null, e: v, d: { c: String(v) }, txt: String(v) })
       );
-      if (nums[0] !== 0) {
+      if (!nums.includes(0)) {
         auto = true;
         list.unshift({ c: 0, r: null, e: 0, d: { c: '0' }, txt: '0' });
       }
@@ -553,9 +590,11 @@ export function parseKeys(raw: string): KeyList {
         list.push({ c: p.v, r: null, d: { c: p.label }, txt: p.label });
       }
     });
-    const f = parsed[0];
-    const isUnison = steps ? false : f.r ? f.r[0] === 1 && f.r[1] === 1 : f.v === 0;
-    if (!isUnison) {
+    const hasUnison = steps
+      ? false
+      : parsed.some((p) => (p.r ? p.r[0] === 1 && p.r[1] === 1 : p.v === 0));
+    if (!hasUnison) {
+      const f = parsed[0];
       auto = true;
       list.unshift(
         f.r ? { c: 0, r: [1, 1], d: { r: [1, 1] }, txt: '1/1' } : { c: 0, r: null, d: { c: '0' }, txt: '0' }
@@ -830,7 +869,7 @@ function kbHTML(ns: KeyList): string {
     '"' +
     (ns.sound ? ' data-sound="' + esc(ns.sound) + '"' : '') +
     '>' +
-    (ns.caption ? '<figcaption>' + accw(esc(ns.caption)) + '</figcaption>' : '') +
+    (ns.caption ? '<figcaption>' + fmt(ns.caption) + '</figcaption>' : '') +
     '<div class="keys' +
     (stp ? ' stp' : '') +
     '">' +
@@ -1171,7 +1210,7 @@ function imgHTMLFromParsed(p: ParsedImg): string {
     (parts.isKeyed ? '<div class="im-spots">' + parts.spotsHtml + '</div>' : '') +
     '</div>' +
     (parts.isKeyed && parts.traysHtml ? parts.traysHtml : '') +
-    (p.cap ? '<figcaption>' + accw(esc(p.cap)) + '</figcaption>' : '') +
+    (p.cap ? '<figcaption>' + fmt(p.cap) + '</figcaption>' : '') +
     '</figure>'
   );
 }
@@ -1187,7 +1226,9 @@ function transformImageBlock(
 ): { nextSrc: string; cursorPos: number | null } {
   let i = 0;
   let cursorPos: number | null = null;
-  const nextSrc = src.replace(/\[image\b([\s\S]*?)\]/gi, (all, body: string, offset: number, full: string) => {
+  const nextSrc = src.replace(
+    new RegExp(IMAGE_BLOCK_RE.source, 'gi'),
+    (all, body: string, offset: number, full: string) => {
     if (full[offset + all.length] === '(' && /^\([^)\n]+\)/.test(full.slice(offset + all.length))) return all;
     if (body && !/^[:\s]/.test(body)) return all;
     if (i++ !== targetImgN) return all;
@@ -1206,7 +1247,30 @@ export function appendKeyGroupToImageBlock(
 ): { nextSrc: string; cursorPos: number | null } {
   return transformImageBlock(src, targetImgN, (body) => {
     const trimmed = body.replace(/[ \t\n]+$/, '');
-    const nextBody = trimmed + '\n\nkeys: ';
+    const parts = trimmed.split(/(;|\n)/);
+    let groupCount = 0;
+    for (let idx = 0; idx < parts.length; idx += 2) {
+      const cleaned = (idx === 0 ? parts[idx].replace(/^\s*:/, '') : parts[idx]).trim();
+      if (cleaned && isKeyGroupStart(cleaned)) groupCount++;
+    }
+    if (groupCount >= 1) {
+      for (let idx = parts.length - 1; idx >= 0; idx -= 2) {
+        if (/^pos(?:\s*:\s*|\s+|$)/i.test(parts[idx].trim())) {
+          let prev = idx - 1;
+          while (
+            prev >= 2 &&
+            parts[prev] === '\n' &&
+            parts[prev - 1].trim() === '' &&
+            parts[prev - 2] === '\n'
+          ) {
+            parts.splice(prev - 2, 2);
+            idx -= 2;
+            prev -= 2;
+          }
+        }
+      }
+    }
+    const nextBody = parts.join('').replace(/[ \t\n]+$/, '') + '\n\nkeys: ';
     return { body: nextBody, cursorDelta: nextBody.length };
   });
 }
@@ -1220,6 +1284,7 @@ export function updateKeySpotInImageBlock(
 ): string {
   return transformImageBlock(src, targetImgN, (body) => {
     const parts = body.split(/(;|\n)/);
+    let totalGroups = 0;
     let gCount = -1;
     let startSec = -1;
     let endSec = parts.length;
@@ -1227,12 +1292,12 @@ export function updateKeySpotInImageBlock(
       const cleaned = (idx === 0 ? parts[idx].replace(/^\s*:/, '') : parts[idx]).trim();
       if (!cleaned) continue;
       if (isKeyGroupStart(cleaned)) {
+        totalGroups++;
         gCount++;
         if (gCount === groupIdx) {
           startSec = idx;
         } else if (gCount === groupIdx + 1) {
           endSec = idx;
-          break;
         }
       }
     }
@@ -1316,7 +1381,7 @@ export function updateKeySpotInImageBlock(
         parts[posSecIdx] = line;
       } else {
         parts[lastNonEmptySec] = parts[lastNonEmptySec].replace(/[ \t]+$/, '');
-        parts.splice(lastNonEmptySec + 1, 0, '\n\n', line);
+        parts.splice(lastNonEmptySec + 1, 0, totalGroups > 1 ? '\n' : '\n\n', line);
       }
     }
 
@@ -1410,7 +1475,13 @@ const para = (t: string): string =>
     .map((p) => paraBlock(p).html)
     .join('');
 
-const BLOCK_RE = /\[\s*(keys?|k|image|caption|labels?|tonic|sound)\b([\s\S]*?)\]/gi;
+const MD_LINK_RE_SRC = '\\[[^\\]\\n]+\\]\\(\\s*[^\\s()<>]+(?:\\([^\\s()<>]*\\)[^\\s()<>]*)*\\s*\\)';
+const BLOCK_BODY_SRC = '(?:' + MD_LINK_RE_SRC + '|[^\\]])*';
+export const IMAGE_BLOCK_RE = new RegExp('\\[image\\b(' + BLOCK_BODY_SRC + ')\\]', 'gi');
+const BLOCK_RE = new RegExp(
+  '\\[\\s*(keys?|k|image|caption|labels?|tonic|sound)\\b(' + BLOCK_BODY_SRC + ')\\]',
+  'gi'
+);
 
 export function renderArticle(src: string, imgs: Record<string, string> = {}): string {
   const re = new RegExp(BLOCK_RE.source, 'gi');
@@ -1550,7 +1621,7 @@ function patchImgFigure(fig: HTMLElement, p: ParsedImg): void {
   }
 
   if (p.cap) {
-    const capHtml = accw(esc(p.cap));
+    const capHtml = fmt(p.cap);
     if (!fc) {
       fc = document.createElement('figcaption');
       fig.appendChild(fc);

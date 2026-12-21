@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ACC_ALL, AccidentalItem } from './data/accidentals';
 import {
   appendKeyGroupToImageBlock,
+  IMAGE_BLOCK_RE,
   getBlockRanges,
   patchArticle,
   SAMPLE,
@@ -926,7 +927,9 @@ export default function App() {
     const targetN = curNRef.current;
     if (targetN === null) return;
     let i = 0;
-    const next = latestSrcRef.current.replace(/\[image\b([\s\S]*?)\]/gi, (all, body: string, offset: number, full: string) => {
+    const next = latestSrcRef.current.replace(
+      new RegExp(IMAGE_BLOCK_RE.source, 'gi'),
+      (all, body: string, offset: number, full: string) => {
       if (full[offset + all.length] === '(' && /^\([^)\n]+\)/.test(full.slice(offset + all.length))) return all;
       if (body && !/^[:\s]/.test(body)) return all;
       if (i++ !== targetN) return all;
