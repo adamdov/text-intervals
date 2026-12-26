@@ -111,8 +111,8 @@ export function runtime(): void {
     } catch {
       // ignore storage errors
     }
-    if (!valid(s)) s = 'sine';
-    if (!s || (!PL[s] && !TIM[s] && s !== 'strings' && s !== 'bowed')) s = 'sine';
+    if (!valid(s)) s = 'piano';
+    if (!s || (!PL[s] && !TIM[s] && s !== 'strings' && s !== 'bowed')) s = 'piano';
     return (snd = s);
   }
 
@@ -372,7 +372,7 @@ export function runtime(): void {
       if (f2) {
         if (f2.dataset.sound) f2._snd = it.dataset.snd;
         else {
-          snd = it.dataset.snd || 'sine';
+          snd = it.dataset.snd || 'piano';
           try {
             localStorage.setItem('ipSound', snd);
           } catch {

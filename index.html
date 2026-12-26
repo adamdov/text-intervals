@@ -55,6 +55,8 @@ body{margin:0;background:var(--bg);color:var(--ink);min-height:100%;font-family:
 .article::after{content:"";display:block;clear:both}
 @media (max-width:600px){.article figure.im.al-left,.article figure.im.al-right{float:none;width:auto!important;max-width:100%;margin:1.6rem 0}}
 .kb{margin:1.6rem 0;padding:1rem 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.kb:has(+ .kb){margin-bottom:0;padding-bottom:.95rem}
+.kb + .kb{margin-top:0;padding-top:.95rem;border-top:0}
 .keys{display:flex;flex-wrap:wrap;gap:.7rem}
 .kb figcaption{font-size:.9rem;font-weight:600;margin-bottom:.8rem}
 .kb button{font:inherit;color:inherit;cursor:pointer}

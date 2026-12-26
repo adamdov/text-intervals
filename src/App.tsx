@@ -1508,9 +1508,8 @@ export default function App() {
               <div className="guide-body">
                 <p>
                   Put <code>[keys: …]</code> (or <code>[key: …]</code>, or just <code>[k …]</code>) anywhere in your
-                  text. Settings like <code>caption:</code> may come first, as long as the brackets also contain a{' '}
-                  <code>keys</code> line. Separate settings with <code>;</code> or a new line (colons are optional
-                  except inside otonal and utonal sequences).
+                  text. Separate settings with <code>;</code> or a new line (colons are optional except inside otonal
+                  and utonal sequences).
                 </p>
                 <p>
                   <code>[keys: 9/8 81/64 4/3]</code> ratios from the tonic (commas optional)
@@ -1547,9 +1546,8 @@ export default function App() {
                   <code>show cents</code> to show them on a steps keyboard)
                   <br />
                   <code>sound: Oud</code> the sound for this keyboard only (Electronic tone, Sine wave, Organ, String
-                  ensemble, Bowed string, Piano, Qanun, Oud). Keyboards without it use the sine wave. Readers can change
-                  the sound with the wave button under any keyboard; their choice applies to every keyboard that has no{' '}
-                  <code>sound</code> of its own.
+                  ensemble, Bowed string, Piano, Qanun, Oud). Keyboards without it use the piano by default. Readers can
+                  change the sound with the sound button under any keyboard.
                   <br />
                   <code>label: key: A, B, C</code> replaces what is printed on the keys
                   <br />
@@ -1577,15 +1575,13 @@ export default function App() {
                   <code>- </code> for a bulleted list, or <code>1. </code> for a numbered list (one item per line).
                 </p>
                 <p>
-                  Images:{' '}
-                  <code>[image: https://example.com/pic.jpg; caption: …; alt: description; width: 60%]</code> (use a
-                  direct link to an image file). Add <code>align: left</code> or <code>align: right</code> to wrap text
-                  around a narrower picture (<code>center</code> centers it, <code>none</code> turns it off). Or click{' '}
-                  <b>+ Image</b> to pick a picture from your computer: it is shrunk and stored in the article, so it
-                  appears in <b>Download HTML</b> files but not in share links. A plain file name like{' '}
-                  <code>figure1.png</code> also works if that file is uploaded next to this page. Hover over (or tap) a
-                  picture in the output panel to resize it with the S / M / L buttons or the slider; this writes{' '}
-                  <code>width:</code> into the picture’s code.
+                  Images: Click <b>+ Image</b> to add an image from your computer, or link to one on the web using{' '}
+                  <code>[image: https://example.com/pic.jpg; caption: …; alt: description]</code>. Hover over (or tap)
+                  an image in the preview to adjust its size and alignment (<b>Left</b> and <b>Right</b> wrap text
+                  around it).
+                </p>
+                <p>
+                  Images added from your computer are included in <b>Download HTML</b> files, but not in share links.
                 </p>
                 <p>
                   Keyed images: To turn any image into a playable diagram, hover over (or tap) the image and click{' '}
