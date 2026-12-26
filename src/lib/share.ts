@@ -2,7 +2,7 @@ import { esc } from './articleRenderer';
 import { runtime } from './audioRuntime';
 
 export function getShareBaseUrl(): string {
-  const url = window.location.href.split('#')[0];
+  const url = window.location.href.split('#')[0].split('?')[0];
   if (url && !url.startsWith('about:')) {
     return url;
   }

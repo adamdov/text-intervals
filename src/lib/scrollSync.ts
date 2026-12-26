@@ -51,8 +51,7 @@ function measurePreviewBlocks(pv: HTMLElement, blocks: RenderedBlockRange[]): Bo
   });
 }
 
-function measureEditorBlocks(ta: HTMLTextAreaElement, src: string, blocks: RenderedBlockRange[]): Box[] {
-  if (!blocks.length) return [];
+function createEditorMirror(ta: HTMLTextAreaElement): HTMLDivElement {
   const cs = getComputedStyle(ta);
   const mirror = document.createElement('div');
   mirror.setAttribute('aria-hidden', 'true');
@@ -80,6 +79,12 @@ function measureEditorBlocks(ta: HTMLTextAreaElement, src: string, blocks: Rende
   s.whiteSpace = 'pre-wrap';
   s.overflowWrap = 'break-word';
   s.wordBreak = cs.wordBreak;
+  return mirror;
+}
+
+function measureEditorBlocks(ta: HTMLTextAreaElement, src: string, blocks: RenderedBlockRange[]): Box[] {
+  if (!blocks.length) return [];
+  const mirror = createEditorMirror(ta);
 
   const spans: HTMLSpanElement[] = [];
   let pos = 0;
@@ -112,7 +117,12 @@ function measureEditorBlocks(ta: HTMLTextAreaElement, src: string, blocks: Rende
   }
 }
 
-export function isEditorGutterHit(ta: HTMLTextAreaElement, clientX: number, clientY: number): boolean {
+export function isEditorOpenSpaceHit(
+  ta: HTMLTextAreaElement,
+  src: string,
+  clientX: number,
+  clientY: number
+): boolean {
   const rect = ta.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
@@ -122,7 +132,54 @@ export function isEditorGutterHit(ta: HTMLTextAreaElement, clientX: number, clie
   const padR = parseFloat(cs.paddingRight) || 16;
   const padT = parseFloat(cs.paddingTop) || 16;
   const padB = parseFloat(cs.paddingBottom) || 16;
-  return x <= padL || x >= ta.clientWidth - padR || y <= padT || y >= ta.clientHeight - padB;
+  if (x <= padL || x >= ta.clientWidth - padR || y <= padT || y >= ta.clientHeight - padB) {
+    return true;
+  }
+  if (!src) return true;
+
+  const mirror = createEditorMirror(ta);
+  const lines = src.split('\n');
+  const lineEntries: Array<{ sp: HTMLSpanElement; line: string }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const sp = document.createElement('span');
+    sp.textContent = line;
+    mirror.appendChild(sp);
+    if (i < lines.length - 1) {
+      mirror.appendChild(document.createTextNode('\n'));
+    }
+    lineEntries.push({ sp, line });
+  }
+
+  document.body.appendChild(mirror);
+  try {
+    const mirrorRect = mirror.getBoundingClientRect();
+    const mx = mirrorRect.left + x + ta.scrollLeft;
+    const my = mirrorRect.top + y + ta.scrollTop;
+    const range = document.createRange();
+
+    for (const { sp, line } of lineEntries) {
+      const start = line.search(/\S/);
+      if (start < 0) continue;
+      const br = sp.getBoundingClientRect();
+      if (my < br.top || my > br.bottom) continue;
+      const textNode = sp.firstChild;
+      if (!textNode) continue;
+      const end = line.replace(/\s+$/, '').length;
+      range.setStart(textNode, start);
+      range.setEnd(textNode, end);
+      const rects = range.getClientRects();
+      for (let j = 0; j < rects.length; j++) {
+        const lr = rects[j];
+        if (my >= lr.top && my <= lr.bottom && mx >= lr.left - 2 && mx <= lr.right + 4) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } finally {
+    mirror.remove();
+  }
 }
 
 function clampTargetRelY(sourcePane: HTMLElement, targetPane: HTMLElement, clientY: number): number {

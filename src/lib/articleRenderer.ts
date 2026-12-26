@@ -6,18 +6,24 @@ const BUNDLED_IMGS: Record<string, string> = {
   'partch_diamond.png': partchDiamondImg,
 };
 
-export const SAMPLE = `# Examples!
+export const SAMPLE = `# How to Use This App
 
-***Text & Intervals*** allows you to seamlessly integrate interactive virtual keyboards into your writing.
+The left panel is the editor. This is where you write your text and keyboard code.
 
-Use a simple code to create a keyboard, entering the intervals as ratios, cents, otonal or utonal series, EDO steps, or note names in 12 or 24 TET. 
+The right panel is the preview. It updates live to show your finished document, with clickable keyboards, formatting, and images.
+
+No coding experience needed — just write normally, and drop a line like this wherever you want a keyboard:
+
+[keys: 1/1, 5/4, 3/2]
+
+You can learn the syntax for creating keyboards by looking at the examples below.
 
 # Creating a Keyboard with Ratios, Cents, or Otonal Series
 
 
 ## Ratios From the Tonic
 
-In this first example, the intervals are entered in ratios relative to the tonic (1/1). Click on the keys for sound. Double-click to sustain.
+In this example, the intervals are entered in ratios relative to the tonic (1/1). Click on the keys for sound. Double-click to sustain.
 
 [keys: 1/1, 256/243, 32/27, 4/3
 caption: Diatonic tetrachord in Pythagorean tuning]
@@ -223,13 +229,14 @@ For example: [this is a cool polychronic metronome app](https://polychronic.netl
 - you can use k for keys:
 - and k\u00A0s\u00A0\u00A0for keys: step:
 - when entering intervals as cents or ratios from tonic, you can omit the first number (1/1 or 0 cents)
+- you can omit commas between intervals (but commas are always required between labels)
 
 Examples:
 
 [k 12:13:14:16
 caption Bayati Tetrachord as Otonal Series]
 
-[k s 9/8, 12/11, 88/81
+[k s 9/8 12/11 88/81
 label keys C, D, E\uE442, F
 caption Zalzal's Rast Tetrachord]
 
@@ -237,9 +244,22 @@ caption Zalzal's Rast Tetrachord]
 
 Because the left and right panels scroll independently, it's easy to get out of sync.
 
-To bring the left panel into alignment with the right, double-click any open space in the right panel (including the margins, between blocks, or beside keys and buttons).
+Double-click any open space in either panel to bring the other panel into alignment with it.
 
-To bring the right panel in line with the left, double-click in the margin around the edge of the left panel, where the cursor turns into an arrow.
+# Saving & Sharing
+
+There are no accounts or saved files. When you're ready to save or share your work:
+
+**Create Link** stores a snapshot of your document encoded in the web address itself.
+
+- **Document Only** — a view-only link to share with readers.
+- **Document in App** — a link to an editable copy, within the app itself. Because the document is encoded in the link rather than on a server, making edits won't update the link — just create a new link to keep your changes.
+
+- **Download HTML** saves your document as an HTML file you can open in any browser (even offline), share, or post on a website.
+
+- **Copy the editor text** if you want a simple backup of your draft, independent of this website.
+
+*Note: Images added from your computer are included in downloaded HTML files, but not in links. Also, links can be very long, since they encode your whole document.*
 `;
 
 export const SOUND_LIST: ReadonlyArray<[string, string]> = [

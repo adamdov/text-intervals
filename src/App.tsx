@@ -14,7 +14,7 @@ import {
   updateKeySpotInImageBlock,
 } from './lib/articleRenderer';
 import { initAudioRuntime, resetAudioSound } from './lib/audioRuntime';
-import { isEditorGutterHit, syncEditorToPreview, syncPreviewToEditor } from './lib/scrollSync';
+import { isEditorOpenSpaceHit, syncEditorToPreview, syncPreviewToEditor } from './lib/scrollSync';
 import { exportDoc, getShareBaseUrl, pack, readImg, unpack } from './lib/share';
 import { FeedbackModal } from './components/FeedbackModal';
 
@@ -232,6 +232,12 @@ export default function App() {
       const h = window.location.hash.slice(1);
       if (!h) {
         document.body.classList.remove('view');
+        if (new URLSearchParams(window.location.search).has('instructions')) {
+          imgsRef.current = {};
+          immediatePreviewRef.current = true;
+          setSrc(SAMPLE);
+          return;
+        }
         requestAnimationFrame(() => srcRef.current?.focus());
         return;
       }
@@ -855,15 +861,6 @@ export default function App() {
     requestAnimationFrame(() => dlgNoRef.current?.focus());
   };
 
-  const doLoad = () => {
-    imgsRef.current = {};
-    immediatePreviewRef.current = true;
-    setSrc(SAMPLE);
-    setGuideOpen(false);
-    setEditingImgN(null);
-    setSzOpen(false);
-  };
-
   const doClear = () => {
     imgsRef.current = {};
     immediatePreviewRef.current = true;
@@ -877,13 +874,10 @@ export default function App() {
     requestAnimationFrame(() => srcRef.current?.focus());
   };
 
-  const handleLoadExample = () => {
-    if (!hasWork()) {
-      doLoad();
-      return;
-    }
-    ask('This will clear everything and replace it with the example. This can’t be undone.', 'Replace', doLoad);
-  };
+  const instructionsHref = useMemo(() => {
+    const base = getShareBaseUrl();
+    return (base || window.location.pathname) + '?instructions';
+  }, []);
 
   const handleClear = () => {
     if (!hasWork()) {
@@ -1160,27 +1154,25 @@ export default function App() {
     setSrc(next);
   };
 
+  const handleEditorMouseDown = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    if (e.detail !== 2 || e.button !== 0) return;
+    const ta = srcRef.current;
+    if (!ta) return;
+    if (isEditorOpenSpaceHit(ta, latestSrcRef.current, e.clientX, e.clientY)) {
+      e.preventDefault();
+    }
+  };
+
   const handleEditorDoubleClick = (e: React.MouseEvent<HTMLTextAreaElement>) => {
     const ta = srcRef.current;
     const pv = pvRef.current;
     const out = outRef.current;
     if (!ta || !pv || !out) return;
-    if (!isEditorGutterHit(ta, e.clientX, e.clientY)) return;
+    if (!isEditorOpenSpaceHit(ta, latestSrcRef.current, e.clientX, e.clientY)) return;
     if (previewTimerRef.current) {
       updatePreview(latestSrcRef.current);
     }
     syncPreviewToEditor(ta, pv, latestSrcRef.current, getBlockRanges(out), e.clientY);
-  };
-
-  const handleEditorMouseMove = (e: React.MouseEvent<HTMLTextAreaElement>) => {
-    const ta = srcRef.current;
-    if (!ta) return;
-    const hit = e.buttons === 0 && isEditorGutterHit(ta, e.clientX, e.clientY);
-    ta.classList.toggle('sync-gutter', hit);
-  };
-
-  const handleEditorMouseLeave = () => {
-    srcRef.current?.classList.remove('sync-gutter');
   };
 
   const handlePreviewDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1366,9 +1358,15 @@ export default function App() {
           >
             Guide
           </button>
-          <button id="bEx" type="button" onClick={handleLoadExample}>
-            Example
-          </button>
+          <a
+            id="bEx"
+            className="top-btn"
+            href={instructionsHref}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Instructions
+          </a>
           <button id="bImg" type="button" onClick={() => fImgRef.current?.click()}>
             + Image
           </button>
@@ -1481,9 +1479,8 @@ export default function App() {
               ref={srcRef}
               spellCheck={false}
               value={src}
+              onMouseDown={handleEditorMouseDown}
               onDoubleClick={handleEditorDoubleClick}
-              onMouseMove={handleEditorMouseMove}
-              onMouseLeave={handleEditorMouseLeave}
               onChange={(e) => {
                 setSrc(e.target.value);
                 if (editingImgNRef.current === null) setSzOpen(false);
@@ -1601,10 +1598,8 @@ export default function App() {
                   hide the keys and leave clickable hotspots.
                 </p>
                 <p>
-                  Aligning panels: To bring the left panel into alignment with the right, double-click any open space in
-                  the right panel (including the margins, between blocks, or beside keys and buttons). To bring the right
-                  panel in line with the left, double-click in the margin around the edge of the left panel, where the
-                  cursor turns into an arrow.
+                  Aligning panels: Double-click any open space in either panel to bring the other panel into alignment
+                  with it.
                 </p>
               </div>
             </aside>
