@@ -30,7 +30,7 @@ caption: Diatonic tetrachord in Pythagorean tuning]
 
 ## Cents From the Tonic
 
-Here the intervals are entered as cents. This is an approximation of the first example, in 12 tone equal temperament.
+Here the intervals are entered as cents. This is an approximation of the previous example, in 12 tone equal temperament.
 
 [keys: 0, 100,300, 500
 caption: Diatonic tetrachord in 12 TET]
@@ -333,6 +333,7 @@ interface KeyStep {
   r?: [number, number];
   c?: string;
   e?: number;
+  l?: string;
 }
 
 interface KeyNote {
@@ -420,6 +421,7 @@ export function parseKeys(raw: string): KeyList {
   let klabels: string[] | null = null;
   let subMode: 'c' | 'r' | null = null;
   let stepLabel: 'c' | 'r' | null = null;
+  let stepLabels: string[] = [];
   let steps = false;
 
   secs.forEach((s) => {
@@ -462,8 +464,11 @@ export function parseKeys(raw: string): KeyList {
             stepLabel = 'r';
           } else {
             const st = val.match(/^(cents?|ratios?)$/i);
-            if (!st) throw new Error('After label step, use cents or ratio (or nothing)');
-            stepLabel = st[1][0].toLowerCase() === 'c' ? 'c' : 'r';
+            if (st) {
+              stepLabel = st[1][0].toLowerCase() === 'c' ? 'c' : 'r';
+            } else {
+              stepLabels = val.split(',').map((x) => x.trim());
+            }
           }
         } else if (mod === 'sub') {
           const sc = val.match(/^(cents?|ratios?)$/i);
@@ -656,6 +661,14 @@ export function parseKeys(raw: string): KeyList {
       }
     });
   }
+  if (stepLabels.length) {
+    stepLabels.forEach((lbl, i) => {
+      const n = list[i + 1];
+      if (!n || !lbl) return;
+      if (n.step) n.step.l = lbl;
+      else n.step = { l: lbl };
+    });
+  }
   list.forEach((n) => {
     if (n.f === undefined) n.f = hz * Math.pow(2, n.c / 1200);
   });
@@ -809,7 +822,9 @@ function labHTML(t: string): string {
 
 function stepHTML(s: KeyStep): string {
   let v: string;
-  if (s.r) {
+  if (s.l !== undefined) {
+    v = labHTML(s.l);
+  } else if (s.r) {
     const a = String(s.r[0]);
     const b = String(s.r[1]);
     const z = fs(Math.max(a.length, b.length)) * 0.85;

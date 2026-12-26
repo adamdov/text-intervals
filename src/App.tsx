@@ -1558,8 +1558,9 @@ export default function App() {
                   <code>label: sub: cents</code> or <code>label: sub: ratio</code> fills the labels under the keys with
                   the cents or ratios automatically
                   <br />
-                  <code>label: step</code> adds the step sizes between the keys as ratios (<code>label: step: cents</code>{' '}
-                  shows them in cents)
+                  <code>label: step: ratios</code> adds the step sizes between the keys as ratios (or just{' '}
+                  <code>label: step</code>; <code>label: step: cents</code> shows them in cents, and a comma-separated
+                  list like <code>label: step: T, T, S</code> adds custom labels on the brackets)
                   <br />
                   Always put <code>key</code>, <code>sub</code>, or <code>step</code> after <code>label:</code>. Commas
                   are required for custom labels, and you can leave a slot blank (like{' '}
