@@ -52,7 +52,7 @@ caption: Octatonic Golden Ratio Scale]
 
 ## Otonal Series
 
-You can enter intervals in the form of an otonal series. Utonal series work too.
+You can enter intervals in the form of an otonal or utonal series.
 
 Ptolemy's equable diatonic tetrachord is represented by harmonics nine through twelve:
 [keys: 9:10:11:12
