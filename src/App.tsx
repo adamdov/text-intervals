@@ -14,8 +14,17 @@ import {
   updateKeySpotInImageBlock,
 } from './lib/articleRenderer';
 import { initAudioRuntime, resetAudioSound } from './lib/audioRuntime';
-import { isEditorOpenSpaceHit, syncEditorToPreview, syncPreviewToEditor } from './lib/scrollSync';
-import { exportDoc, getShareBaseUrl, pack, readImg, unpack } from './lib/share';
+import {
+  applyAnchorToEditor,
+  applyAnchorToPreview,
+  captureEditorAnchor,
+  capturePreviewAnchor,
+  isEditorOpenSpaceHit,
+  MobileScrollAnchor,
+  syncEditorToPreview,
+  syncPreviewToEditor,
+} from './lib/scrollSync';
+import { exportDoc, getShareBaseUrl, pack, parseExportedHtml, readImg, unpack } from './lib/share';
 import { FeedbackModal } from './components/FeedbackModal';
 
 interface DialogState {
@@ -85,6 +94,9 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [shareMenuOpen, setShareMenuOpen] = useState<boolean>(false);
   const [shareMenuAlignLeft, setShareMenuAlignLeft] = useState<boolean>(false);
+  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
+  const [isInstructions, setIsInstructions] = useState<boolean>(false);
+  const [fileDragOver, setFileDragOver] = useState<boolean>(false);
 
   const dlHtmlRef = useRef<string>('');
   const dlInputRef = useRef<HTMLInputElement>(null);
@@ -103,6 +115,7 @@ export default function App() {
   const szBarRef = useRef<HTMLDivElement>(null);
   const lbInputRef = useRef<HTMLInputElement>(null);
   const fImgRef = useRef<HTMLInputElement>(null);
+  const fHtmlRef = useRef<HTMLInputElement>(null);
   const dlgNoRef = useRef<HTMLButtonElement>(null);
   const accBtnRef = useRef<HTMLButtonElement>(null);
   const accGlyph1Ref = useRef<HTMLSpanElement>(null);
@@ -130,6 +143,8 @@ export default function App() {
   const immediatePreviewRef = useRef<boolean>(true);
   const latestSrcRef = useRef<string>(src);
   latestSrcRef.current = src;
+  const pendingMobileAnchorRef = useRef<{ pane: 'editor' | 'preview'; saved: MobileScrollAnchor } | null>(null);
+  const dragDepthRef = useRef<number>(0);
 
   const say = useCallback((t: string) => {
     setMsg(t);
@@ -235,12 +250,18 @@ export default function App() {
         if (new URLSearchParams(window.location.search).has('instructions')) {
           imgsRef.current = {};
           immediatePreviewRef.current = true;
+          setIsInstructions(true);
+          setMobilePane('preview');
           setSrc(SAMPLE);
           return;
         }
-        requestAnimationFrame(() => srcRef.current?.focus());
+        setIsInstructions(false);
+        if (!window.matchMedia('(max-width: 800px)').matches) {
+          requestAnimationFrame(() => srcRef.current?.focus());
+        }
         return;
       }
+      setIsInstructions(false);
       if (h.length > 1 && (h[0] === 'e' || h[0] === 'v')) {
         try {
           const text = await unpack(h.slice(1));
@@ -256,6 +277,50 @@ export default function App() {
     window.addEventListener('hashchange', loadHash);
     return () => window.removeEventListener('hashchange', loadHash);
   }, []);
+
+  const switchMobilePane = useCallback(
+    (next: 'editor' | 'preview') => {
+      if (next === mobilePane) return;
+      if (previewTimerRef.current) {
+        updatePreview(latestSrcRef.current);
+      }
+      const ta = srcRef.current;
+      const pv = pvRef.current;
+      const out = outRef.current;
+      if (window.matchMedia('(max-width: 800px)').matches && ta && pv && out) {
+        const blocks = getBlockRanges(out);
+        const saved =
+          mobilePane === 'editor'
+            ? captureEditorAnchor(ta, latestSrcRef.current, blocks)
+            : capturePreviewAnchor(pv, blocks);
+        pendingMobileAnchorRef.current = { pane: next, saved };
+      } else {
+        pendingMobileAnchorRef.current = null;
+      }
+      if (next === 'editor') {
+        setSzOpen(false);
+        setGuideOpen(false);
+      }
+      setMobilePane(next);
+    },
+    [mobilePane, updatePreview]
+  );
+
+  useLayoutEffect(() => {
+    const pending = pendingMobileAnchorRef.current;
+    if (!pending || pending.pane !== mobilePane) return;
+    pendingMobileAnchorRef.current = null;
+    const ta = srcRef.current;
+    const pv = pvRef.current;
+    const out = outRef.current;
+    if (!ta || !pv || !out) return;
+    const blocks = getBlockRanges(out);
+    if (mobilePane === 'editor') {
+      applyAnchorToEditor(ta, latestSrcRef.current, blocks, pending.saved);
+    } else {
+      applyAnchorToPreview(pv, blocks, pending.saved);
+    }
+  }, [mobilePane]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -917,6 +982,98 @@ export default function App() {
     }
   };
 
+  const applyLoadedDoc = useCallback((loaded: { src: string; imgs: Record<string, string> }) => {
+    imgsRef.current = loaded.imgs;
+    immediatePreviewRef.current = true;
+    setSrc(loaded.src);
+    setIsInstructions(false);
+    setLbOpen(false);
+    setLbKind(null);
+    setLbHit(false);
+    setGuideOpen(false);
+    setEditingImgN(null);
+    setSzOpen(false);
+    if (srcRef.current) srcRef.current.scrollTop = 0;
+    if (pvRef.current) pvRef.current.scrollTop = 0;
+    say('Opened');
+  }, [say]);
+
+  const openHtmlFile = useCallback(
+    async (f: File) => {
+      const isHtml = /\.html?$/i.test(f.name) || f.type === 'text/html';
+      if (!isHtml) {
+        say('Please choose an HTML file saved from this app');
+        return;
+      }
+      try {
+        const text = await f.text();
+        const loaded = parseExportedHtml(text);
+        if (!loaded) {
+          say('This HTML file doesn’t have editable text saved inside it');
+          return;
+        }
+        if (latestSrcRef.current.trim()) {
+          ask('Replace the current document? Any unsaved changes will be lost.', 'Open', () =>
+            applyLoadedDoc(loaded)
+          );
+          return;
+        }
+        applyLoadedDoc(loaded);
+      } catch {
+        say('Couldn’t open that file');
+      }
+    },
+    [applyLoadedDoc, say]
+  );
+
+  const handleHtmlSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) void openHtmlFile(f);
+  };
+
+  useEffect(() => {
+    const isFileDrag = (e: DragEvent) =>
+      !document.body.classList.contains('view') &&
+      Boolean(e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files'));
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      dragDepthRef.current += 1;
+      setFileDragOver(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!dragDepthRef.current) return;
+      e.preventDefault();
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setFileDragOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!isFileDrag(e) && !dragDepthRef.current) return;
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setFileDragOver(false);
+      const f = e.dataTransfer?.files?.[0];
+      if (f) void openHtmlFile(f);
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [openHtmlFile]);
+
   const setProp = (k: string, v: string) => {
     const targetN = curNRef.current;
     if (targetN === null) return;
@@ -1041,7 +1198,7 @@ export default function App() {
       if (previewTimerRef.current) {
         updatePreview(latestSrcRef.current);
       }
-      const html = exportDoc(outRef.current);
+      const html = exportDoc(outRef.current, latestSrcRef.current, imgsRef.current);
       const baseName = suggestBaseName();
       const suggestedName = toHtmlFilename(baseName);
 
@@ -1354,7 +1511,12 @@ export default function App() {
             className={guideOpen ? 'on' : undefined}
             aria-expanded={guideOpen}
             aria-controls="guidePanel"
-            onClick={() => setGuideOpen((o) => !o)}
+            onClick={() => {
+              if (!guideOpen && window.matchMedia('(max-width: 800px)').matches && mobilePane === 'editor') {
+                switchMobilePane('preview');
+              }
+              setGuideOpen((o) => !o);
+            }}
           >
             Guide
           </button>
@@ -1367,75 +1529,77 @@ export default function App() {
           >
             Instructions
           </a>
-          <button id="bImg" type="button" onClick={() => fImgRef.current?.click()}>
-            + Image
-          </button>
-          <input ref={fImgRef} type="file" id="fImg" accept="image/*" hidden onChange={handleImageSelected} />
-          <button id="bClear" type="button" onClick={handleClear}>
-            Clear
-          </button>
-          <div id="shareWrap" className="share-wrap">
-            <button
-              id="bShare"
-              ref={shareBtnRef}
-              type="button"
-              className={lbOpen || shareMenuOpen ? 'on' : undefined}
-              aria-haspopup="menu"
-              aria-expanded={shareMenuOpen}
-              aria-controls="shareMenu"
-              onClick={toggleShareMenu}
-            >
-              Create Link
+          <div className="top-actions">
+            <button id="bImg" type="button" onClick={() => fImgRef.current?.click()}>
+              + Image
             </button>
-            <div
-              id="shareMenu"
-              ref={shareMenuRef}
-              role={src.trim() ? 'menu' : 'status'}
-              aria-label={src.trim() ? 'Link options' : undefined}
-              className={shareMenuAlignLeft ? 'align-left' : undefined}
-              hidden={!shareMenuOpen}
-            >
-              {src.trim() ? (
-                <>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={lbOpen && lbKind === 'v' ? 'sel' : undefined}
-                    onClick={() => share('v')}
-                  >
-                    Document Only
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={lbOpen && lbKind === 'e' ? 'sel' : undefined}
-                    onClick={() => share('e')}
-                  >
-                    Document in App
-                  </button>
-                  {Object.keys(imgsRef.current).some((k) => src.includes(k)) && (
-                    <div className="share-note">
-                      Note: Images added from your computer are not included in the link.
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="share-empty">Nothing to share yet</div>
-              )}
+            <input ref={fImgRef} type="file" id="fImg" accept="image/*" hidden onChange={handleImageSelected} />
+            <button id="bClear" type="button" onClick={handleClear}>
+              Clear
+            </button>
+            <div id="shareWrap" className="share-wrap">
+              <button
+                id="bShare"
+                ref={shareBtnRef}
+                type="button"
+                className={lbOpen || shareMenuOpen ? 'on' : undefined}
+                aria-haspopup="menu"
+                aria-expanded={shareMenuOpen}
+                aria-controls="shareMenu"
+                onClick={toggleShareMenu}
+              >
+                Create Link
+              </button>
+              <div
+                id="shareMenu"
+                ref={shareMenuRef}
+                role={src.trim() ? 'menu' : 'status'}
+                aria-label={src.trim() ? 'Link options' : undefined}
+                className={shareMenuAlignLeft ? 'align-left' : undefined}
+                hidden={!shareMenuOpen}
+              >
+                {src.trim() ? (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={lbOpen && lbKind === 'v' ? 'sel' : undefined}
+                      onClick={() => share('v')}
+                    >
+                      Document Only
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={lbOpen && lbKind === 'e' ? 'sel' : undefined}
+                      onClick={() => share('e')}
+                    >
+                      Document in App
+                    </button>
+                    {Object.keys(imgsRef.current).some((k) => src.includes(k)) && (
+                      <div className="share-note">
+                        Note: Images added from your computer are not included in the link.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="share-empty">Nothing to share yet</div>
+                )}
+              </div>
             </div>
-          </div>
-          <div id="dlWrap" className="dl-wrap">
-            <button id="bDl" ref={dlBtnRef} className="go" type="button" onClick={handleDownload}>
-              Download HTML
-            </button>
-            <div
-              id="dlEmptyPopover"
-              ref={dlEmptyRef}
-              role="status"
-              className={dlEmptyAlignLeft ? 'align-left' : undefined}
-              hidden={!dlEmptyOpen}
-            >
-              <div className="dl-empty">Nothing to download yet</div>
+            <div id="dlWrap" className="dl-wrap">
+              <button id="bDl" ref={dlBtnRef} className="go" type="button" onClick={handleDownload}>
+                Download HTML
+              </button>
+              <div
+                id="dlEmptyPopover"
+                ref={dlEmptyRef}
+                role="status"
+                className={dlEmptyAlignLeft ? 'align-left' : undefined}
+                hidden={!dlEmptyOpen}
+              >
+                <div className="dl-empty">Nothing to download yet</div>
+              </div>
             </div>
           </div>
         </div>
@@ -1472,21 +1636,72 @@ export default function App() {
           </div>
         </div>
 
-        <div className="panes">
+        <div className="mobile-tabs" role="tablist" aria-label="Editor or Preview">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'editor'}
+            className={mobilePane === 'editor' ? 'on' : undefined}
+            onClick={() => switchMobilePane('editor')}
+          >
+            Editor
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'preview'}
+            className={mobilePane === 'preview' ? 'on' : undefined}
+            onClick={() => switchMobilePane('preview')}
+          >
+            Preview
+          </button>
+        </div>
+
+        {isInstructions && (
+          <p className="mobile-inst-note">
+            Switch between Editor and Preview above (instead of left and right). Creating documents is easiest on a desktop or tablet.
+          </p>
+        )}
+
+        <div className="panes" data-mobile-pane={mobilePane}>
           <div className="ed">
-            <textarea
-              id="src"
-              ref={srcRef}
-              spellCheck={false}
-              value={src}
-              onMouseDown={handleEditorMouseDown}
-              onDoubleClick={handleEditorDoubleClick}
-              onChange={(e) => {
-                setSrc(e.target.value);
-                if (editingImgNRef.current === null) setSzOpen(false);
-              }}
-              placeholder="Write here…"
-            />
+            <div className="ed-wrap">
+              <textarea
+                id="src"
+                ref={srcRef}
+                spellCheck={false}
+                value={src}
+                onMouseDown={handleEditorMouseDown}
+                onDoubleClick={handleEditorDoubleClick}
+                onChange={(e) => {
+                  setSrc(e.target.value);
+                  if (editingImgNRef.current === null) setSzOpen(false);
+                }}
+              />
+              {!src && (
+                <div className="ed-empty">
+                  <div>Write here…</div>
+                  <div className="ed-empty-sub">
+                    or{' '}
+                    <button
+                      type="button"
+                      className="ed-reopen"
+                      onClick={() => fHtmlRef.current?.click()}
+                    >
+                      open a saved file
+                    </button>
+                  </div>
+                </div>
+              )}
+              <input
+                ref={fHtmlRef}
+                type="file"
+                id="fHtml"
+                accept=".html,.htm,text/html"
+                hidden
+                onChange={handleHtmlSelected}
+              />
+            </div>
           </div>
 
           <div className="pv-col">
@@ -1582,6 +1797,8 @@ export default function App() {
                 </p>
                 <p>
                   Images added from your computer are included in <b>Download HTML</b> files, but not in share links.
+                  You can also reopen a saved HTML file in the app later to keep editing—just drag it onto the page, or
+                  click <b>open a saved file</b> when the editor is empty.
                 </p>
                 <p>
                   Keyed images: To turn any image into a playable diagram, hover over (or tap) the image and click{' '}
@@ -1886,6 +2103,11 @@ export default function App() {
       </div>
 
       <FeedbackModal open={fbOpen} onClose={() => setFbOpen(false)} onSent={say} currentSrc={src} />
+      {fileDragOver && (
+        <div className="file-drop-overlay" aria-hidden="true">
+          <div className="file-drop-box">Drop saved HTML file to reopen</div>
+        </div>
+      )}
     </>
   );
 }

@@ -248,14 +248,14 @@ Double-click any open space in either panel to bring the other panel into alignm
 
 # Saving & Sharing
 
-There are no accounts or saved files. When you're ready to save or share your work:
+There are no accounts, and nothing is saved on a server. To save or share your work:
 
 **Create Link** stores a snapshot of your document encoded in the web address itself.
 
 - **Document Only** — a view-only link to share with readers.
 - **Document in App** — a link to an editable copy, within the app itself. Because the document is encoded in the link rather than on a server, making edits won't update the link — just create a new link to keep your changes.
 
-- **Download HTML** saves your document as an HTML file you can open in any browser (even offline), share, or post on a website.
+- **Download HTML** saves your document as an HTML file you can open in any browser (even offline), share, or post on a website. You can also reopen that file in the app later to keep editing—just drag it onto the page, or click **open a saved file** when the editor is empty.
 
 - **Copy the editor text** if you want a simple backup of your draft, independent of this website.
 

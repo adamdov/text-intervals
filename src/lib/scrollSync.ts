@@ -188,6 +188,73 @@ function clampTargetRelY(sourcePane: HTMLElement, targetPane: HTMLElement, clien
   return Math.max(0, Math.min(targetPane.clientHeight - 24, relY));
 }
 
+export interface MobileScrollAnchor {
+  atTop: boolean;
+  anchor: Anchor;
+}
+
+function getViewportAnchorOffset(el: HTMLElement): number {
+  return Math.min(24, el.clientHeight * 0.12);
+}
+
+export function captureEditorAnchor(
+  ta: HTMLTextAreaElement,
+  src: string,
+  blocks: RenderedBlockRange[]
+): MobileScrollAnchor {
+  if (!blocks.length || ta.scrollTop <= 4) {
+    return { atTop: true, anchor: { kind: 'before' } };
+  }
+  const sourceY = ta.scrollTop + getViewportAnchorOffset(ta);
+  const editorBoxes = measureEditorBlocks(ta, src, blocks);
+  return { atTop: false, anchor: findAnchor(editorBoxes, sourceY) };
+}
+
+export function capturePreviewAnchor(
+  pv: HTMLElement,
+  blocks: RenderedBlockRange[]
+): MobileScrollAnchor {
+  if (!blocks.length || pv.scrollTop <= 4) {
+    return { atTop: true, anchor: { kind: 'before' } };
+  }
+  const sourceY = pv.scrollTop + getViewportAnchorOffset(pv);
+  const previewBoxes = measurePreviewBlocks(pv, blocks);
+  return { atTop: false, anchor: findAnchor(previewBoxes, sourceY) };
+}
+
+export function applyAnchorToEditor(
+  ta: HTMLTextAreaElement,
+  src: string,
+  blocks: RenderedBlockRange[],
+  saved: MobileScrollAnchor
+): void {
+  if (saved.atTop || !blocks.length) {
+    ta.scrollTop = 0;
+    return;
+  }
+  const editorBoxes = measureEditorBlocks(ta, src, blocks);
+  const targetY = resolveAnchorY(editorBoxes, saved.anchor);
+  const offset = getViewportAnchorOffset(ta);
+  const maxScroll = Math.max(0, ta.scrollHeight - ta.clientHeight);
+  ta.scrollTop = Math.max(0, Math.min(maxScroll, targetY - offset));
+}
+
+export function applyAnchorToPreview(
+  pv: HTMLElement,
+  blocks: RenderedBlockRange[],
+  saved: MobileScrollAnchor
+): void {
+  if (saved.atTop || !blocks.length) {
+    pv.scrollTop = 0;
+    return;
+  }
+  const previewBoxes = measurePreviewBlocks(pv, blocks);
+  const targetY = resolveAnchorY(previewBoxes, saved.anchor);
+  const offset = getViewportAnchorOffset(pv);
+  const maxScroll = Math.max(0, pv.scrollHeight - pv.clientHeight);
+  pv.scrollTop = Math.max(0, Math.min(maxScroll, targetY - offset));
+}
+
 export function syncPreviewToEditor(
   ta: HTMLTextAreaElement,
   pv: HTMLElement,
